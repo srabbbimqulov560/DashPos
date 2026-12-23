@@ -3,11 +3,10 @@ import hmac
 import logging
 import os
 import re
-import secrets
 import time
 from contextlib import asynccontextmanager
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
 import httpx
 from aiogram import Bot, Dispatcher, F
@@ -17,7 +16,7 @@ from aiogram.types import Message, Update
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 import fiscal
 
@@ -76,7 +75,9 @@ async def auth_admin(method: str, path: str, body: dict | None = None) -> dict:
     except httpx.HTTPError as e:
         raise HTTPException(503, "Baza bilan aloqa yo'q") from e
     if r.status_code == 422:
-        raise HTTPException(409, "Bu email allaqachon ro'yxatdan o'tgan")
+        if "json" in r.headers.get("content-type", "") and r.json().get("error_code") == "weak_password":
+            raise HTTPException(400, "Bu parol juda oddiy, boshqasini tanlang")
+        raise HTTPException(409, "Bu login band, boshqasini tanlang" if (body or {}).get("email", "").endswith("@" + KASSA_DOMAIN) else "Bu email allaqachon ro'yxatdan o'tgan")
     if not r.is_success:
         log.error("auth %s %s", method, r.status_code)
         raise HTTPException(502, "Hisob yaratilmadi")
@@ -98,9 +99,19 @@ def bearer(authorization: str) -> str:
     return authorization[7:]
 
 
-def new_password() -> str:
-    # o'xshash belgilarsiz (0/o, 1/l): telefonda terish oson; 12 belgi ~ 59 bit
-    return "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(12))
+def strong(p: str) -> str:
+    """Qoida sahifada ham bor (public/js/common.js: readPass). 72 bayt: Supabase Auth (bcrypt) chegarasi."""
+    if not (len(p) >= 8 and len(p.encode()) <= 72 and any(x.isupper() for x in p) and any(x.islower() for x in p) and any(not x.isalnum() and not x.isspace() for x in p)):
+        raise ValueError("parol qoidaga mos emas")
+    return p
+
+
+Password = Annotated[str, AfterValidator(strong)]
+Login = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{2,29}$")]
+
+
+def account(login: str, password: str) -> dict:
+    return {"email": f"{login}@{KASSA_DOMAIN}", "password": password, "email_confirm": True}
 
 
 # ── Matnlar (parse_mode yo'q: foydalanuvchi matni buzib kira olmaydi) ──
@@ -300,6 +311,9 @@ class NewStore(BaseModel):
     plan: Literal["oylik", "yillik", "vip"]
     tier: Literal["start", "advanced", "pro"] = "pro"
     ends_on: date | None = None
+    owner_password: Password | None = None  # do'koni bor egasi eski paroli bilan qoladi
+    kassa_login: Login
+    kassa_password: Password
 
 
 async def need_super(token: str):
@@ -313,18 +327,19 @@ async def create_store(s: NewStore, authorization: str = Header("")):
     await need_super(token)
     if s.plan != "vip" and not s.ends_on:
         raise HTTPException(400, "Tugash sanasini tanlang")
-    kassa = f"k{secrets.randbelow(900000) + 100000}@{KASSA_DOMAIN}"
-    owner_pw, kassa_pw, made = new_password(), new_password(), []
+    kassa, made = account(s.kassa_login, s.kassa_password), []
     owner = await call("sa_owner", {"p_email": s.owner_email.lower()}, token)  # do'koni bor egasi: yangisi shu hisobga qo'shiladi
+    if not owner and not s.owner_password:
+        raise HTTPException(400, "Bu yangi egasi: unga parol kiriting")
 
-    async def new_user(email: str, pw: str) -> str:
-        made.append((await auth_admin("POST", "", {"email": email, "password": pw, "email_confirm": True}))["id"])
+    async def new_user(body: dict) -> str:
+        made.append((await auth_admin("POST", "", body))["id"])
         return made[-1]
 
     try:
-        owner_id = owner or await new_user(s.owner_email.lower(), owner_pw)
-        kassa_id = await new_user(kassa, kassa_pw)
-        await call("sa_create_store", {"p": {**s.model_dump(mode="json"), "owner_email": s.owner_email.lower(), "kassa_email": kassa, "owner_user": owner_id, "kassa_user": kassa_id}}, token)
+        owner_id = owner or await new_user({"email": s.owner_email.lower(), "password": s.owner_password, "email_confirm": True})
+        kassa_id = await new_user(kassa)
+        await call("sa_create_store", {"p": {**s.model_dump(mode="json", exclude={"owner_password", "kassa_login", "kassa_password"}), "owner_email": s.owner_email.lower(), "kassa_email": kassa["email"], "owner_user": owner_id, "kassa_user": kassa_id}}, token)
     except Exception:
         for uid in made:  # yarim ochilgan hisob qolmasin
             try:
@@ -332,38 +347,45 @@ async def create_store(s: NewStore, authorization: str = Header("")):
             except HTTPException:
                 log.error("yetim hisob qoldi: %s", uid)
         raise
-    return {"owner_email": s.owner_email.lower(), "owner_password": None if owner else owner_pw, "kassa_email": kassa, "kassa_password": kassa_pw}
+    return {"owner_email": s.owner_email.lower(), "owner_new": not owner, "kassa_email": kassa["email"]}
 
 
-class Role(BaseModel):
+class NewPassword(BaseModel):
     role: Literal["owner", "kassa"]
+    password: Password
+    login: Login | None = None  # faqat kassaniki almashadi, egasi emaili bilan kiradi
+
+
+class StaffLogin(BaseModel):
+    login: Login
+    password: Password
 
 
 @app.post("/stores/{store_id}/password")
-async def reset_password(store_id: str, body: Role, authorization: str = Header("")):
+async def reset_password(store_id: str, body: NewPassword, authorization: str = Header("")):
     uid = await call("member_user", {"p_store": check_id(store_id), "p_role": body.role}, bearer(authorization))
     if not uid:
         raise HTTPException(404, "Hisob topilmadi")
-    pw = new_password()
-    user = await auth_admin("PUT", f"/{uid}", {"password": pw})
-    return {"login": user["email"], "password": pw}
+    renamed = body.role == "kassa" and body.login
+    user = await auth_admin("PUT", f"/{uid}", account(body.login, body.password) if renamed else {"password": body.password})
+    if renamed:
+        await call("bot_kassa_login", {"p_user": uid, "p_email": user["email"]})
+    return {"login": user["email"]}
 
 
 # Xodimning boshqaruvga kirish logini. Egasi ekanini staff_user tekshiradi.
 @app.post("/staff/{seller_id}")
-async def staff_login(seller_id: str, authorization: str = Header(""), x_store: str = Header("")):
+async def staff_login(seller_id: str, body: StaffLogin, authorization: str = Header(""), x_store: str = Header("")):
     who = await call("staff_user", {"p_seller": check_id(seller_id)}, bearer(authorization), x_store)
-    pw = new_password()
     if who["user_id"]:
-        user = await auth_admin("PUT", f"/{who['user_id']}", {"password": pw})
-        return {"login": user["email"], "password": pw}
-    user = await auth_admin("POST", "", {"email": f"x{secrets.randbelow(900000) + 100000}@{KASSA_DOMAIN}", "password": pw, "email_confirm": True})
+        return {"login": (await auth_admin("PUT", f"/{who['user_id']}", account(body.login, body.password)))["email"]}
+    user = await auth_admin("POST", "", account(body.login, body.password))
     try:
         await call("bot_staff_add", {"p_user": user["id"], "p_seller": seller_id})
     except Exception:
         await auth_admin("DELETE", f"/{user['id']}")
         raise
-    return {"login": user["email"], "password": pw}
+    return {"login": user["email"]}
 
 
 @app.delete("/staff/{seller_id}")

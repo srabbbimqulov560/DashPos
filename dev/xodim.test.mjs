@@ -25,7 +25,7 @@ await t("xodim: login egasi orqali ochiladi, begona do'kon xodimiga ochilmaydi",
   await assert.rejects(as(o2)('staff_user', { p_seller: w }), /topilmadi/); await no(kas('staff_user', { p_seller: w })); await assert.rejects(own('bot_staff_add', { p_user: x, p_seller: w }), /permission denied/);
   await bot('bot_staff_add', { p_user: x, p_seller: w }); assert.equal((await own('staff_user', { p_seller: w })).user_id, x);
   const me = await staff('my_profile'); assert.deepEqual([me.role, me.name, me.perms, 'tin' in me.settings], ['xodim', 'Dilnoza', ['mahsulot'], false]);
-  assert.equal((await own('list_sellers')).find(s => s.id === w).login, true);
+  assert.equal((await own('list_sellers')).find(s => s.id === w).login, 'x');
 });
 await t("xodim faqat ruxsat berilgan ishni qiladi", async () => {
   assert.ok(await staff('list_products'));

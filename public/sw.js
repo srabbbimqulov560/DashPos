@@ -1,5 +1,5 @@
 // Oflayn ochilish: avval tarmoq (doim yangi versiya), bo'lmasa kesh. API so'rovlariga tegmaydi.
-const CACHE = 'dashpos-v4';
+const CACHE = 'dashpos-v5';
 const SHELL = ['/kassa', '/admin', '/css/app.css', '/css/kassa.css', '/css/admin.css', '/js/config.js', '/js/icons.js', '/js/common.js', '/js/kassa.js', '/js/admin.js', '/js/ombor.js', '/js/excel.js', '/vendor/supabase.js', '/vendor/zxing.js',
   '/vendor/onest-latin.woff2', '/vendor/onest-latin-ext.woff2', '/img/store.svg', '/img/favicon.png', '/kassa.webmanifest', '/admin.webmanifest'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));

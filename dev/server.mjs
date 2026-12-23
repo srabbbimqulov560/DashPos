@@ -53,7 +53,7 @@ http.createServer(async (q, s) => {
     if (p.startsWith('/auth/v1/admin/users')) {
       if (!service) return json(401, {}); const t = p.split('/')[5];
       if (q.method === 'POST') return await one('email', body.email) ? json(422, { error_code: 'email_exists' }) : json(200, view({ id: await user(body.email, body.password), email: body.email }));
-      if (q.method === 'PUT') { await db.query('update auth.users set password = $1 where id = $2', [body.password, t]); return json(200, view(await one('id', t))); }
+      if (q.method === 'PUT') { const same = body.email && await one('email', body.email); if (same && same.id !== t) return json(422, { error_code: 'email_exists' }); await db.query('update auth.users set password = $1, email = coalesce($3, email) where id = $2', [body.password, t, body.email || null]); for (const [k, v] of tokens) if (v === t) tokens.delete(k); return json(200, view(await one('id', t))); }
       await db.query('delete from auth.users where id = $1', [t]); return json(200, {});
     }
     if (p.startsWith('/rest/v1/rpc/')) try { return json(200, await rpc(db, service ? 'service_role' : uid ? 'authenticated' : 'anon', uid, p.slice(13), body, q.headers['x-store']) ?? null); } catch (e) { const m = /^PT(\d+)$/.exec(e.code); if (!m && e.code !== 'P0001') console.error(p, e.code, e.message); return json(m ? +m[1] : e.code === '42501' ? 401 : 400, { code: e.code, message: e.message }); }

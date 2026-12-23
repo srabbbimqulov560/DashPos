@@ -138,6 +138,19 @@ export function modal(title, body, { ok = 'Saqlash', cancel = 'Bekor qilish', da
 export const confirmBox = (title, text, ok = 'Ha', danger = true) => modal(title, html`<p>${text}</p>`, { ok, danger, cancel: "Yo'q" });
 export const field = (label, name, attrs = '', hint) => html`<label class="field">${label}<input name="${name}" ${new Raw(attrs)}>${hint && html`<small>${hint}</small>`}</label>`;
 export const attr = s => esc(s ?? '');
+/** Login va parolni odam o'zi tanlaydi. Qoida serverda ham bor (backend/main.py: strong, Login). */
+export const loginField = (v = '', name = 'login', label = 'Login') => field(label, name, `required maxlength="30" autocomplete="off" autocapitalize="none" spellcheck="false" value="${attr(v)}"`, 'Lotin harflari va raqam, masalan: dilnoza');
+export const passFields = (label = 'Parol', name = 'pass', { min = 8, optional, hint } = {}) => html`${field(label, name, `type="password" autocomplete="new-password" ${optional ? '' : 'required'}`, hint || `Kamida ${min} ta belgi: katta harf, kichik harf va bitta maxsus belgi (! @ # . kabi)`)}${field(`${label}ni qayta yozing`, name + '2', `type="password" autocomplete="new-password" ${optional ? '' : 'required'}`)}`;
+export function readLogin(f, name = 'login') {
+  const v = f[name].trim().toLowerCase(); if (!/^[a-z][a-z0-9_-]{2,29}$/.test(v)) throw bad("Login lotin harfi bilan boshlansin, kamida 3 ta belgi: harf, raqam, - yoki _"); return v;
+}
+export function readPass(f, name = 'pass', min = 8) {
+  const v = f[name], miss = [[...v].length >= min, `kamida ${min} ta belgi`, /\p{Lu}/u.test(v), 'katta harf', /\p{Ll}/u.test(v), 'kichik harf', /[^\p{L}\p{N}\s]/u.test(v), 'maxsus belgi (! @ # . kabi)'].reduce((l, x, i, a) => i % 2 || x ? l : [...l, a[i + 1]], []);
+  if (miss.length) throw bad(`Parolda yetishmayapti: ${miss.join(', ')}`);
+  if (new TextEncoder().encode(v).length > 72) throw bad('Parol juda uzun');
+  if (v !== f[name + '2']) throw bad('Ikkala parol bir xil emas. Qayta yozing.');
+  return v;
+}
 export const select = (label, name, opts, cur) => html`<label class="field">${label}<select name="${name}">${Object.entries(opts).map(([k, v]) => html`<option value="${k}" ${k === String(cur) && 'selected'}>${v}</option>`)}</select></label>`;
 /** Pul maydonlarini yozish paytida bo'shliq bilan ajratadi */
 document.addEventListener('input', e => {

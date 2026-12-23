@@ -24,7 +24,7 @@ function write(k, v) {
     localStorage.removeItem(key('data')); localStorage.setItem(key(k), s);
   }
 }
-let data, carts, active, queue, failed, seller = null, allowNeg = {}, online = navigator.onLine, blocked = false, stats = null;
+let data, carts, active, queue, failed, seller = null, allowNeg = {}, online = navigator.onLine, blocked = false, stale = false, stats = null;
 const blank = () => ({ items: [], disc: null, dlv: null, cust: null });
 const DEF = { discounts: [3, 5, 10], discount_max: 100, nasiya: false, debt_days: 15, delivery_fee: 0, delivery_free: 0, fiscal: 'ochiq' };
 const conf = k => data.settings?.[k] ?? DEF[k];
@@ -53,7 +53,7 @@ function gate() {
   $('#app').hidden = true; $('#gate').hidden = false; seller = null;
   if (!bound) {
     put('#gate', html`<div><span class="logo"><i></i><b>Dash <em>POS</em></b></span><h1>Qurilmani kassaga ulash</h1><p class="muted">Kassa logini va paroli do'kon egasida: Boshqaruv, Sozlamalar.</p>
-      <form id="bind" class="stack">${field('Kassa logini', 'login', 'required autocomplete="username" autocapitalize="none" placeholder="k123456"')}${field('Parol', 'password', 'type="password" required autocomplete="current-password"')}<p class="err" role="alert"></p><button class="btn primary">Ulash</button></form></div>`);
+      <form id="bind" class="stack">${linkFields()}<p class="err" role="alert"></p><button class="btn primary">Ulash</button></form></div>`);
     $('#bind').onsubmit = bind; return;
   }
   let pin = '', busy = false;
@@ -71,14 +71,24 @@ function gate() {
   $('.pad').onclick = e => { const b = e.target.closest('[data-n]'); if (b) press(b.dataset.n); };
   gate.key = e => { if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('d'); };
 }
+const linkFields = () => html`${field('Kassa logini', 'login', 'required autocomplete="username" autocapitalize="none" spellcheck="false"')}${field('Parol', 'password', 'type="password" required autocomplete="current-password"')}`;
+async function link(f) {
+  const login = f.login.trim().toLowerCase(), no = async m => { await sb.auth.signOut({ scope: 'local' }); throw bad(m); };
+  await signIn(login.includes('@') ? login : `${login}@${cfg.kassaDomain}`, f.password);
+  const me = await rpc('my_profile');
+  if (me.role !== 'kassa') await no("Bu kassa logini emas. Kassa uchun alohida login ishlating.");
+  if (bound && me.store_id !== bound.store_id) await no(`Bu boshqa do'konning logini. Bu qurilma ${bound.name} kassasi.`);
+  if (!me.active) await no("Do'kon bloklangan yoki obuna muddati tugagan");
+  return me;
+}
+/** Kassa paroli almashsa Supabase eski ulanishni uzadi: savdo davom etadi, cheklar navbatda turadi va qayta ulangach ketadi */
+const denied = e => e.code === '42501' || /^PGRST30/.test(e.code);
+const cutOff = async () => { const { error } = await sb.auth.refreshSession(); return [400, 401, 403].includes(error?.status); };
+const relink = () => modal('Kassani qayta ulash', html`<p>Kassa paroli almashtirilgan. Yangi login va parolni do'kon egasidan oling. Yuborilmagan cheklar joyida turadi.</p>${linkFields()}`, { ok: 'Ulash', cancel: 'Keyinroq', submit: async f => { await link(f); stale = false; toast('Kassa ulandi'); tick(); } });
 async function bind(e) {
-  e.preventDefault(); const f = new FormData(e.target), b = $('button', e.target), err = $('.err', e.target); b.disabled = true; err.textContent = '';
+  e.preventDefault(); const b = $('button', e.target), err = $('.err', e.target); b.disabled = true; err.textContent = '';
   try {
-    const login = f.get('login').trim().toLowerCase();
-    await signIn(login.includes('@') ? login : `${login}@${cfg.kassaDomain}`, f.get('password'));
-    const me = await rpc('my_profile');
-    if (me.role !== 'kassa') { await sb.auth.signOut({ scope: 'local' }); throw new Error("Bu kassa logini emas. Kassa uchun alohida login ishlating."); }
-    if (!me.active) { await sb.auth.signOut({ scope: 'local' }); throw new Error("Do'kon bloklangan yoki obuna muddati tugagan"); }
+    const me = await link(Object.fromEntries(new FormData(e.target)));
     bound = { store_id: me.store_id, name: me.store }; localStorage.setItem('k_bound', JSON.stringify(bound)); load(); gate();
   } catch (x) { err.textContent = x.message; } finally { b.disabled = false; }
 }
@@ -89,18 +99,18 @@ const hash = async (pin, salt) => {
 };
 // Oflayn kirish: faqat shu qurilmada avval onlayn kirgan kassir uchun.
 // shortcut: 4 xonali PIN'ni qurilma egallagan odam baribir topa oladi, uzunroq PIN kerak bo'lsa shu yer va save_seller o'zgaradi
-async function enter(pin) {
+async function enter(pin, again) {
   try {
-    const { data: s } = await sb.auth.getSession();
-    if (!s.session && navigator.onLine) { const { error } = await sb.auth.refreshSession(); if (error && error.status >= 400 && error.status < 500) return 'Ulanish eskirgan. Qurilmani uzib, qayta ulang.'; }
     const r = await rpc('seller_login', { p_pin: pin });
     if (r.error) return r.error;
     const pins = read(key('pins'), {}), salt = uid(); pins[r.id] = { salt, hash: await hash(pin, salt), id: r.id, name: r.name, shift: r.shift }; write('pins', pins);
     open(r);
   } catch (e) {
-    if (e.code !== 'NET') return e.message;
-    for (const p of Object.values(read(key('pins'), {}))) if (await hash(pin, p.salt) === p.hash) { online = false; open(p); toast("Oflayn rejim. Savdolar internet kelganda yuboriladi."); return; }
-    return "Internet yo'q. Bu PIN shu qurilmada hali ishlatilmagan.";
+    const cut = denied(e) && !again && await cutOff();
+    if (denied(e) && !again && (!cut || await relink())) return enter(pin, true);
+    if (!cut && e.code !== 'NET') return e.message;
+    for (const p of Object.values(read(key('pins'), {}))) if (await hash(pin, p.salt) === p.hash) { online = false; open(p); if (!cut) toast("Oflayn rejim. Savdolar internet kelganda yuboriladi."); return; }
+    return cut ? 'Avval kassani yangi parol bilan ulang' : "Internet yo'q. Bu PIN shu qurilmada hali ishlatilmagan.";
   }
 }
 function open(s) {
@@ -139,10 +149,13 @@ async function tick() {
     let changed = false; for (const c of carts) for (const i of c.items) { const p = product(i.product_id); if (p && p.price !== i.price) { i.price = p.price; changed = true; } }
     if (changed) { saveCarts(); renderCart(); }
     stats = await rpc('seller_stats', { p_seller: seller.id });
-    online = true; blocked = false;
+    online = true; blocked = stale = false;
     if (stats.blocked) { const p = read(key('pins'), {}); delete p[seller.id]; write('pins', p); toast('Hisobingiz bloklangan', true); lock(); return; }
     renderGrid(); if ($('#app').dataset.view === 'me') renderMe(); if ($('#app').dataset.view === 'debts') renderDebts(); if ($('#app').dataset.view === 'dlv') renderDeliveries(); renderTabs();
-  } catch (e) { online = false; blocked = e.code === 'PT402'; if (e.code !== 'NET') console.error(e); }
+  } catch (e) { online = false; blocked = e.code === 'PT402'; if (e.code !== 'NET') console.error(e);
+    const was = stale; stale = denied(e) && await cutOff();
+    if (stale && !was) toast("Kassa paroli almashgan. Sotaverasiz, cheklar qayta ulangach yuboriladi: yuqoridagi Qayta ulang tugmasini bosing.", true);
+  }
   finally { busy = false; renderSync(); if (again) { again = false; tick(); } }
 }
 /** Internetsiz ochilgan smena: server boshqa ochiq smenani qaytarsa, cheklar o'shanga o'tadi */
@@ -152,8 +165,8 @@ async function sendShift(s) {
   if (v === s.id) return; const p = read(key('pins'), {}); for (const x of Object.values(p)) if (x.shift?.id === s.id) x.shift = v && { ...x.shift, id: v }; write('pins', p); if (seller.shift?.id === s.id) setShift(v && { ...seller.shift, id: v });
 }
 function renderSync() {
-  const el = $('#sync'), n = queue.filter(s => s.items).length; el.className = 'tag sync ' + (failed.length ? 'bad' : online && !n ? 'ok' : 'warn');
-  put(el, failed.length ? `${failed.length} ta chek xato` : n ? `${n} ta chek kutmoqda` : online ? 'Onlayn' : 'Oflayn');
+  const el = $('#sync'), n = queue.filter(s => s.items).length; el.className = 'tag sync ' + (stale || failed.length ? 'bad' : online && !n ? 'ok' : 'warn');
+  put(el, stale ? 'Qayta ulang' : failed.length ? `${failed.length} ta chek xato` : n ? `${n} ta chek kutmoqda` : online ? 'Onlayn' : 'Oflayn');
   let b = $('.block'); if (!blocked) b?.remove(); else if (!b) { b = document.createElement('div'); b.className = 'block auth'; put(b, html`<div class="stack"><h1>Do'kon bloklangan yoki obuna tugagan</h1><p>Kassani ochish uchun administratorga yozing. Yuborilmagan cheklar saqlanib turadi.</p><a class="btn primary" href="https://t.me/${cfg.supportTelegram}" target="_blank" rel="noopener">Telegram orqali yozish</a><button class="btn" data-act="sync">Qayta tekshirish</button></div>`); $('#app').append(b); }
 }
 
@@ -441,7 +454,7 @@ actions({
   delcart: async () => { if (!cart().items.length || await confirmBox('Savatni yopish', "Undagi mahsulotlar o'chadi.", 'Yopish')) dropCart(); },
   clear: async () => { if (await confirmBox('Savatni tozalash', "Barcha mahsulotlar savatdan olib tashlanadi.", 'Tozalash')) { carts[active] = blank(); saveCarts(); renderCart(); renderGrid(); } },
   scan: () => scan(async code => { const p = byCode(code); return p ? (await add(p), `${p.name}: savatga qo'shildi`) : `${code} topilmadi`; }),
-  sync: () => failed.length ? view('me') : tick(), paydebt: payDebt, debtor, sale: returnSale, dfilter: d => { dfilter = d.k; renderDebts(); }, delivery, dstep: stepDelivery,
+  sync: () => stale ? relink() : failed.length ? view('me') : tick(), paydebt: payDebt, debtor, sale: returnSale, dfilter: d => { dfilter = d.k; renderDebts(); }, delivery, dstep: stepDelivery,
   disc: d => { const on = cart().disc?.t === 'pct' && cart().disc.v === +d.v; setDisc(on ? 0 : +d.v, 'pct'); renderCart(); }, discunit: () => { discUnit = (cart().disc?.t || discUnit) === 'pct' ? 'sum' : 'pct'; setDisc(0); renderCart(); $('#disc').focus(); }, openshift: openShift, closeshift: (_, b) => attempt(closeShift, b), reprint: async () => { if (last.unfiscal) { last.fiscal = await getFiscal(last.id); last.unfiscal = !last.fiscal; } printReceipt({ ...last, copy: true }); },
   retry: d => { const [s] = failed.splice(d.i, 1); delete s.error; queue.push(s); write('queue', queue); write('failed', failed); countPending(); renderMe(); tick(); },
   dropfail: async d => { if (await confirmBox("Chekni o'chirish", "Bu savdo hisobotga tushmaydi va qoldiqdan ayrilmaydi.", "O'chirish")) { failed.splice(d.i, 1); write('failed', failed); renderMe(); renderSync(); } },

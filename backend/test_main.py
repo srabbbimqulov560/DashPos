@@ -37,30 +37,40 @@ def tg(text, chat=555, secret=main.HOOK_SECRET):
 
 with TestClient(main.app) as c:
     sup, own = login("super@test.uz"), login("egasi@test.uz")
-    new = {"name": "Sinov", "phone": "+998901112233", "owner_email": f"yangi{os.getpid()}@test.uz", "plan": "oylik", "ends_on": "2030-01-01"}
+    new = {"name": "Sinov", "phone": "+998901112233", "owner_email": f"yangi{os.getpid()}@test.uz", "plan": "oylik", "ends_on": "2030-01-01", "owner_password": "Egasi#77", "kassa_login": f"kassa{os.getpid()}", "kassa_password": "Kassa#77"}
+    for weak in ("Aa#4567", "kichik#harf", "KATTA#HARF", "BelgiYoq12", "Bosh liq12", "Aa#" + "ў" * 40):  # qoida: 8+, katta, kichik, maxsus belgi, 72 baytgacha
+        assert c.post("/stores", json=new | {"kassa_password": weak}, headers=sup).status_code == 422, weak
+    assert c.post("/stores", json=new | {"kassa_login": "Kassa 1"}, headers=sup).status_code == 422
+    assert c.post("/stores", json=new | {"owner_password": None}, headers=sup).status_code == 400
     assert c.post("/stores", json=new).status_code == 401
     assert c.post("/stores", json=new, headers=own).status_code == 403
     r = c.post("/stores", json=new, headers=sup)
     assert r.status_code == 200, r.text
     made = r.json()
-    assert login(made["owner_email"], made["owner_password"]) and login(made["kassa_email"], made["kassa_password"])
-    assert c.post("/stores", json=new | {"owner_email": "super@test.uz"}, headers=sup).status_code == 409  # egasi emas, lekin band email
+    assert made["owner_new"] and login(made["owner_email"], "Egasi#77") and login(made["kassa_email"], "Kassa#77")
+    assert c.post("/stores", json=new | {"owner_email": "super@test.uz", "kassa_login": f"boshqa{os.getpid()}"}, headers=sup).status_code == 409  # egasi emas, lekin band email
     stores = httpx.post(f"{URL}/rest/v1/rpc/sa_stores", json={}, headers=sup).json()
     sid = next(s["id"] for s in stores if s["owner_email"] == made["owner_email"])
     mine = next(s["id"] for s in stores if s["owner_email"] == "egasi@test.uz")
     # Egasi faqat o'z kassasining parolini yangilaydi
-    assert c.post(f"/stores/{sid}/password", json={"role": "kassa"}, headers=own).status_code == 403
-    assert c.post(f"/stores/{mine}/password", json={"role": "owner"}, headers=own).status_code == 403
-    no = login(made["owner_email"], made["owner_password"])
-    r = c.post(f"/stores/{sid}/password", json={"role": "kassa"}, headers=no)
-    assert r.status_code == 200 and login(made["kassa_email"], r.json()["password"]) and not login(made["kassa_email"], made["kassa_password"])
+    assert c.post(f"/stores/{sid}/password", json={"role": "kassa", "password": "Yangi#88"}, headers=own).status_code == 403
+    assert c.post(f"/stores/{mine}/password", json={"role": "owner", "password": "Yangi#88"}, headers=own).status_code == 403
+    no = login(made["owner_email"], "Egasi#77")
+    r = c.post(f"/stores/{sid}/password", json={"role": "kassa", "password": "Yangi#88"}, headers=no)
+    assert r.status_code == 200 and login(made["kassa_email"], "Yangi#88") and not login(made["kassa_email"], "Kassa#77")
+    # Login ham almashadi: do'kon yozuvida ham, band login esa berilmaydi
+    r = c.post(f"/stores/{sid}/password", json={"role": "kassa", "password": "Yangi#99", "login": f"dokon{os.getpid()}"}, headers=no)
+    assert r.status_code == 200 and login(r.json()["login"], "Yangi#99") and not login(made["kassa_email"], "Yangi#99")
+    assert httpx.post(f"{URL}/rest/v1/rpc/my_profile", json={}, headers=no).json()["kassa_email"] == r.json()["login"]
+    r = c.post(f"/stores/{sid}/password", json={"role": "kassa", "password": "Yangi#99", "login": "k100001"}, headers=no)
+    assert r.status_code == 409 and "login band" in r.json()["detail"], r.text
     assert c.delete(f"/stores/{sid}", headers=own).status_code == 403
-    assert c.delete(f"/stores/{sid}", headers=sup).status_code == 200 and not login(made["owner_email"], made["owner_password"])
+    assert c.delete(f"/stores/{sid}", headers=sup).status_code == 200 and not login(made["owner_email"], "Egasi#77")
     # Shu egaga ikkinchi do'kon: yangi parol berilmaydi, o'chirilsa egasining hisobi qoladi
-    two = c.post("/stores", json=new | {"owner_email": "egasi@test.uz", "name": "Filial", "tier": "start"}, headers=sup).json()
-    assert two["owner_password"] is None and login(two["kassa_email"], two["kassa_password"])
+    two = c.post("/stores", json=new | {"owner_email": "egasi@test.uz", "name": "Filial", "tier": "start", "owner_password": None}, headers=sup).json()
+    assert not two["owner_new"] and login("egasi@test.uz") and login(two["kassa_email"], "Kassa#77")
     second = next(s["id"] for s in httpx.post(f"{URL}/rest/v1/rpc/sa_stores", json={}, headers=sup).json() if s["name"] == "Filial")
-    assert c.post(f"/stores/{second}/password", json={"role": "kassa"}, headers=own).status_code == 200
+    assert c.post(f"/stores/{second}/password", json={"role": "kassa", "password": "Yangi#88"}, headers=own).status_code == 200
     assert httpx.post(f"{URL}/rest/v1/rpc/list_products", json={}, headers=own).status_code == 400
     assert c.delete(f"/stores/{second}", headers=sup).status_code == 200 and login("egasi@test.uz")
     # Fiskal navbat: sinov rejimi QR bermaydi, haqiqiy rejim operatorsiz xato beradi
@@ -111,17 +121,19 @@ with TestClient(main.app) as c:
     assert c.post("/cron/daily", headers=h).json() == {"sent": 1, "total": 1} and c.post("/cron/daily", headers=h).json()["total"] == 0
     assert c.post("/cron/low", headers=h).json()["sent"] == 1 and c.post("/cron/low", headers=h).json()["sent"] == 0
     # Xodim logini: egasi ochadi, xodim faqat ruxsatidagi ishni qiladi, o'zgarish egasining Telegramiga bir marta boradi
-    assert c.post(f"/staff/{seller}", headers=kas).status_code == 403 and c.post(f"/staff/{uuid.uuid4()}", headers=own).status_code == 400 and c.post(f"/staff/{seller}").status_code == 401
+    new = {"login": f"xodim{os.getpid()}", "password": "Xodim#11"}
+    assert c.post(f"/staff/{seller}", json=new, headers=kas).status_code == 403 and c.post(f"/staff/{uuid.uuid4()}", json=new, headers=own).status_code == 400 and c.post(f"/staff/{seller}", json=new).status_code == 401
     name = rpc("list_sellers", {})[0]["name"]
     rpc("save_seller", {"p": {"id": seller, "name": name, "percentage": 0, "perms": ["mahsulot"]}})
-    a = c.post(f"/staff/{seller}", headers=own).json(); b = c.post(f"/staff/{seller}", headers=own).json(); assert a["login"] == b["login"] and not login(a["login"], a["password"])
-    stf = login(b["login"], b["password"]); assert c.post(f"/staff/{seller}", headers=stf).status_code == 403
+    a = c.post(f"/staff/{seller}", json=new, headers=own).json(); b = c.post(f"/staff/{seller}", json={"login": new["login"] + "a", "password": "Xodim#22"}, headers=own).json(); assert a["login"] != b["login"] and not login(a["login"], "Xodim#11")
+    assert c.post(f"/staff/{seller}", json=new | {"login": "k100001"}, headers=own).status_code == 409 and rpc("list_sellers", {})[0]["login"] == new["login"] + "a"
+    stf = login(b["login"], "Xodim#22"); assert c.post(f"/staff/{seller}", json=new, headers=stf).status_code == 403
     assert "code" in rpc("list_customers", {}, stf) and rpc("list_products", {}, stf)
     c.post("/cron/audit", headers=h); n = len(sent)
     rpc("save_product", {"p": {"code": "x1", "name": "Sinov olma", "cost": 1, "price": 2000, "stock": 5, "unit": "dona", "warning": 0}}, stf)
     assert c.post("/cron/audit", headers=h).json() == {"sent": 1, "total": 1} and name in sent[-1][1] and "Sinov olma, narxi 2 000" in sent[-1][1] and len(sent) == n + 1; print(sent[-1][1])
     assert c.post("/cron/audit", headers=h).json()["total"] == 0
-    assert c.delete(f"/staff/{seller}", headers=own).status_code == 200 and not login(b["login"], b["password"])
+    assert c.delete(f"/staff/{seller}", headers=own).status_code == 200 and not login(b["login"], "Xodim#22")
     t = main.audit_text("D", [{"at": "10:00", "actor": "A", "text": "x" * 590}] * 9); assert len(t) < 4096 and "va yana 4 ta" in t, t[-80:]
     rpc("save_settings", {"p": {"nasiya": True}})
     cid = rpc("save_customer", {"p": {"name": "Hasan aka", "phone": ""}})
