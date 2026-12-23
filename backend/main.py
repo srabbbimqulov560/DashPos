@@ -1,0 +1,337 @@
+"""DashPos backend: Telegram bot, arizalar va hisob ochish. Kassa bu serverga bog'liq emas."""
+import hmac
+import logging
+import os
+import re
+import secrets
+import time
+from contextlib import asynccontextmanager
+from datetime import date
+from typing import Literal
+
+import httpx
+from aiogram import Bot, Dispatcher, F
+from aiogram.exceptions import TelegramAPIError
+from aiogram.filters import Command, CommandObject, CommandStart
+from aiogram.types import Message, Update
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+log = logging.getLogger("dashpos")
+logging.basicConfig(level=logging.INFO)
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
+SECRET_KEY = os.environ["SUPABASE_SECRET_KEY"]
+CRON_SECRET = os.environ["CRON_SECRET"]
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
+ADMIN_CHAT_ID = os.environ.get("ADMIN_CHAT_ID", "")
+PUBLIC_URL = os.environ.get("PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL", "")
+ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+KASSA_DOMAIN = os.environ.get("KASSA_DOMAIN", "kassa.dashpos.uz")
+# Telegram webhook sirini alohida sozlamaslik uchun CRON_SECRET dan hosil qilinadi
+HOOK_SECRET = hmac.new(CRON_SECRET.encode(), b"telegram", "sha256").hexdigest()
+
+db = httpx.AsyncClient(base_url=SUPABASE_URL, timeout=20)
+bot = Bot(BOT_TOKEN) if BOT_TOKEN else None
+dp = Dispatcher()
+
+
+# ── Supabase ──
+def service_headers() -> dict:
+    # Yangi sb_secret_ kalitlar JWT emas, faqat apikey sarlavhasida yuboriladi
+    h = {"apikey": SECRET_KEY}
+    if not SECRET_KEY.startswith("sb_"):
+        h["Authorization"] = f"Bearer {SECRET_KEY}"
+    return h
+
+
+async def call(fn: str, args: dict | None = None, token: str | None = None):
+    """token berilsa, foydalanuvchi nomidan: huquqni baza tekshiradi."""
+    headers = {"apikey": SECRET_KEY, "Authorization": f"Bearer {token}"} if token else service_headers()
+    try:
+        r = await db.post(f"/rest/v1/rpc/{fn}", json=args or {}, headers=headers)
+    except httpx.HTTPError as e:
+        raise HTTPException(503, "Baza bilan aloqa yo'q") from e
+    if r.is_success:
+        return r.json() if r.content else None
+    err = r.json() if "json" in r.headers.get("content-type", "") else {}
+    if err.get("code") in ("P0001", "PT402", "PT403"):
+        raise HTTPException({"PT402": 402, "PT403": 403}.get(err["code"], 400), err["message"])
+    if r.status_code == 401:
+        raise HTTPException(401, "Qaytadan kiring")
+    log.error("rpc %s: %s %s", fn, r.status_code, err.get("code"))
+    raise HTTPException(400 if str(err.get("code", "")).startswith(("22", "23")) else 502, "Amal bajarilmadi")
+
+
+async def auth_admin(method: str, path: str, body: dict | None = None) -> dict:
+    try:
+        r = await db.request(method, f"/auth/v1/admin/users{path}", json=body, headers=service_headers())
+    except httpx.HTTPError as e:
+        raise HTTPException(503, "Baza bilan aloqa yo'q") from e
+    if r.status_code == 422:
+        raise HTTPException(409, "Bu email allaqachon ro'yxatdan o'tgan")
+    if not r.is_success:
+        log.error("auth %s %s", method, r.status_code)
+        raise HTTPException(502, "Hisob yaratilmadi")
+    return r.json() if r.content else {}
+
+
+def bearer(authorization: str) -> str:
+    if not authorization.startswith("Bearer ") or len(authorization) < 20:
+        raise HTTPException(401, "Qaytadan kiring")
+    return authorization[7:]
+
+
+def new_password() -> str:
+    # o'xshash belgilarsiz (0/o, 1/l): telefonda terish oson; 12 belgi ~ 59 bit
+    return "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(12))
+
+
+# ── Matnlar (parse_mode yo'q: foydalanuvchi matni buzib kira olmaydi) ──
+def money(n) -> str:
+    return f"{round(float(n)):,}".replace(",", " ")
+
+
+def num(n) -> str:
+    return f"{float(n):g}".replace(".", ",")
+
+
+def report_text(store: str, r: dict) -> str:
+    lines = [f"📊 {store}: bugungi hisobot", "", f"Savdo: {money(r['revenue'])} so'm", f"Foyda: {money(r['profit'])} so'm",
+             f"Cheklar: {r['receipts']} ta", f"Naqd {money(r['cash'])}, karta {money(r['card'])}, visa {money(r['visa'])}, nasiya {money(r['debt'])}"]
+    if r["expenses"]:
+        lines.append(f"Xarajat: {money(r['expenses'])} so'm")
+    if r["prev_revenue"] > 0:
+        d = round((r["revenue"] / r["prev_revenue"] - 1) * 100)
+        lines.append(f"Kechagidan {abs(d)}% {'kam' if d < 0 else 'ko‘p'}")
+    if r["top_qty"]:
+        lines += ["", "Eng ko'p sotilgan:"] + [f"{i}. {p['name']}: {num(p['qty'])} {p['unit']}" for i, p in enumerate(r["top_qty"][:5], 1)]
+    return "\n".join(lines)
+
+
+def low_text(store: str, items: list[dict]) -> str:
+    rows = [f"• {i['name']}: {num(i['stock'])} {i['unit']}" for i in items[:40]]
+    more = [f"va yana {len(items) - 40} ta"] if len(items) > 40 else []
+    return "\n".join([f"⚠️ {store}: kam qolgan mahsulotlar", "", *rows, *more])
+
+
+async def send(chat, text: str) -> bool:
+    if not bot or not chat:
+        return False
+    try:
+        await bot.send_message(chat, text[:4000])
+        return True
+    except TelegramAPIError as e:
+        log.warning("telegram: %s", e)
+        return False
+
+
+# ── Bot ──
+HELP = "/hisobot: bugungi savdo\n/qoldiq: kam qolgan mahsulotlar\n\nSavol yoki taklifni shu yerga yozing, administrator javob beradi."
+
+
+@dp.message(CommandStart())
+async def start(m: Message, command: CommandObject):
+    if command.args and m.chat.type == "private":
+        store = await call("bot_link", {"p_code": command.args[:64], "p_chat": m.chat.id})
+        return await m.answer(f"✅ {store} ulandi.\n\n{HELP}" if store else "Havola eskirgan. Boshqaruv panelida Sozlamalar bo'limidan yangisini oling.")
+    await m.answer(f"DashPos bot.\nDo'konni ulash: boshqaruv paneli, Sozlamalar, Telegramni ulash.\n\n{HELP}")
+
+
+@dp.message(Command("hisobot"))
+async def cmd_report(m: Message):
+    rows = await call("bot_report", {"p_chat": m.chat.id})
+    if not rows:
+        return await m.answer("Bu Telegram hech qaysi faol do'konga ulanmagan.")
+    for x in rows:
+        await m.answer(report_text(x["store"], x["report"]))
+
+
+@dp.message(Command("qoldiq"))
+async def cmd_low(m: Message):
+    items = await call("bot_low", {"p_chat": m.chat.id})
+    await m.answer(low_text("Ombor", items) if items else "Kam qolgan mahsulot yo'q yoki do'kon ulanmagan.")
+
+
+@dp.message(F.chat.type == "private", F.text)
+async def support(m: Message):
+    if m.text.startswith("/"):
+        return await m.answer(HELP)
+    if not allow(f"tg{m.chat.id}", 5):
+        return await m.answer("Xabarlar juda ko'p. Birozdan keyin yozing.")
+    name = m.from_user.full_name if m.from_user else ""
+    await call("bot_request", {"p": {"kind": "support", "name": name, "message": m.text, "chat": m.chat.id}})
+    await send(ADMIN_CHAT_ID, f"💬 Botdan xabar\n{name}:\n{m.text}")
+    await m.answer("Xabaringiz qabul qilindi.")
+
+
+# ── Tezlik cheklovi ──
+# shortcut: xotirada, bitta Render nusxasi uchun yetarli; bir nechta nusxa bo'lsa bazaga ko'chiriladi
+hits: dict[str, list[float]] = {}
+
+
+def allow(key: str, limit: int, window: int = 600) -> bool:
+    now = time.monotonic()
+    if len(hits) > 5000:
+        hits.clear()
+    h = hits[key] = [t for t in hits.get(key, []) if now - t < window]
+    if len(h) >= limit:
+        return False
+    h.append(now)
+    return True
+
+
+# ── API ──
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    if bot and PUBLIC_URL:
+        try:
+            await bot.set_webhook(f"{PUBLIC_URL.rstrip('/')}/tg", secret_token=HOOK_SECRET, allowed_updates=["message"])
+        except TelegramAPIError as e:
+            log.error("webhook: %s", e)
+    yield
+    await db.aclose()
+    if bot:
+        await bot.session.close()
+
+
+app = FastAPI(title="DashPos", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET", "POST", "DELETE"], allow_headers=["Authorization", "Content-Type"])
+
+
+@app.get("/health")
+async def health():
+    return {"ok": True}
+
+
+@app.post("/tg")
+async def telegram(request: Request, x_telegram_bot_api_secret_token: str = Header("")):
+    if not bot or not hmac.compare_digest(x_telegram_bot_api_secret_token.encode(), HOOK_SECRET.encode()):
+        raise HTTPException(403)
+    try:
+        await dp.feed_update(bot, Update.model_validate(await request.json(), context={"bot": bot}))
+    except Exception:
+        # 200 qaytmasa Telegram bitta xato xabarni cheksiz takrorlaydi
+        log.exception("bot xatosi")
+    return {"ok": True}
+
+
+class Lead(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    phone: str = Field(pattern=r"^\+998\d{9}$")
+    store_name: str = Field(min_length=1, max_length=120)
+    store_type: str = Field(default="", max_length=60)
+    website: str = ""  # botlar uchun tuzoq
+
+
+@app.post("/leads")
+async def leads(lead: Lead, request: Request):
+    # Render proksisi haqiqiy manzilni X-Forwarded-For boshiga qo'yadi
+    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "").split(",")[0].strip()
+    # Umumiy chegara: soxta X-Forwarded-For bilan ham guruhni to'ldirib bo'lmaydi
+    if not allow(ip, 5) or not allow("leads", 60):
+        raise HTTPException(429, "Juda ko'p so'rov")
+    if lead.website:
+        return {"ok": True}
+    await call("bot_request", {"p": {"kind": "lead", "name": lead.name, "phone": lead.phone, "store_name": lead.store_name, "message": lead.store_type}})
+    await send(ADMIN_CHAT_ID, f"🛍 Yangi ariza\nIsm: {lead.name}\nTel: {lead.phone}\nDo'kon: {lead.store_name}\nTuri: {lead.store_type}")
+    return {"ok": True}
+
+
+class NewStore(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    phone: str = Field(pattern=r"^\+998\d{9}$")
+    owner_email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=200)
+    plan: Literal["oylik", "yillik", "vip"]
+    ends_on: date | None = None
+
+
+async def need_super(token: str):
+    if not (await call("my_profile", token=token)).get("super"):
+        raise HTTPException(403, "Bu amal uchun huquqingiz yo'q")
+
+
+@app.post("/stores")
+async def create_store(s: NewStore, authorization: str = Header("")):
+    token = bearer(authorization)
+    await need_super(token)
+    if s.plan != "vip" and not s.ends_on:
+        raise HTTPException(400, "Tugash sanasini tanlang")
+    kassa = f"k{secrets.randbelow(900000) + 100000}@{KASSA_DOMAIN}"
+    owner_pw, kassa_pw, made = new_password(), new_password(), []
+    try:
+        for email, pw in ((s.owner_email.lower(), owner_pw), (kassa, kassa_pw)):
+            made.append((await auth_admin("POST", "", {"email": email, "password": pw, "email_confirm": True}))["id"])
+        await call("sa_create_store", {"p": {**s.model_dump(mode="json"), "owner_email": s.owner_email.lower(), "kassa_email": kassa, "owner_user": made[0], "kassa_user": made[1]}}, token)
+    except Exception:
+        for uid in made:  # yarim ochilgan hisob qolmasin
+            try:
+                await auth_admin("DELETE", f"/{uid}")
+            except HTTPException:
+                log.error("yetim hisob qoldi: %s", uid)
+        raise
+    return {"owner_email": s.owner_email.lower(), "owner_password": owner_pw, "kassa_email": kassa, "kassa_password": kassa_pw}
+
+
+class Role(BaseModel):
+    role: Literal["owner", "kassa"]
+
+
+UUID = re.compile(r"^[0-9a-f-]{36}$")
+
+
+def check_id(v: str) -> str:
+    if not UUID.match(v):
+        raise HTTPException(404, "Topilmadi")
+    return v
+
+
+@app.post("/stores/{store_id}/password")
+async def reset_password(store_id: str, body: Role, authorization: str = Header("")):
+    uid = await call("member_user", {"p_store": check_id(store_id), "p_role": body.role}, bearer(authorization))
+    if not uid:
+        raise HTTPException(404, "Hisob topilmadi")
+    pw = new_password()
+    user = await auth_admin("PUT", f"/{uid}", {"password": pw})
+    return {"login": user["email"], "password": pw}
+
+
+@app.delete("/stores/{store_id}")
+async def delete_store(store_id: str, authorization: str = Header("")):
+    users = await call("sa_delete_store", {"p_id": check_id(store_id)}, bearer(authorization))
+    for uid in users:
+        try:
+            await auth_admin("DELETE", f"/{uid}")
+        except HTTPException:
+            log.error("yetim hisob qoldi: %s", uid)
+    return {"ok": True}
+
+
+class Reply(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+@app.post("/requests/{request_id}/reply")
+async def reply(request_id: int, body: Reply, authorization: str = Header("")):
+    token = bearer(authorization)
+    await need_super(token)
+    chat = next((r["tg_chat_id"] for r in await call("sa_requests", token=token) if r["id"] == request_id), None)
+    if not chat:
+        raise HTTPException(404, "So'rov topilmadi")
+    if not await send(chat, f"Administrator javobi:\n{body.text}"):
+        raise HTTPException(502, "Telegram xabarni qabul qilmadi. Foydalanuvchi botni bloklagan bo'lishi mumkin.")
+    await call("sa_request_done", {"p_id": request_id}, token)
+    return {"ok": True}
+
+
+@app.post("/cron/{job}")
+async def cron(job: Literal["daily", "low"], x_cron_secret: str = Header("")):
+    if not hmac.compare_digest(x_cron_secret.encode(), CRON_SECRET.encode()):
+        raise HTTPException(403)
+    rows = await call("bot_daily" if job == "daily" else "bot_low_alerts")
+    sent = 0
+    for x in rows:
+        sent += await send(x["chat"], report_text(x["store"], x["report"]) if job == "daily" else low_text(x["store"], x["items"]))
+    return {"sent": sent, "total": len(rows)}

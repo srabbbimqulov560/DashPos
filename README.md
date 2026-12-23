@@ -9,15 +9,82 @@ Check out the live working project here: **[DashPos on Firebase](https://dashpos
 * **B2B POS System:** Tailored specifically for retail store daily operations and seamless management.
 * **Cash Management Dashboard:** Robust tracking of sales, transactions, and real-time daily revenue.
 * **Super Admin Panel:** Centralized control for managing stores, cashiers, and overall system settings.
-* **Cloud Hosted:** Fast, secure, and reliable deployment using Firebase.
+* **Cloud Hosted:** Fast, secure, and reliable deployment using Firebase Hosting, Supabase and Render.
 
 ## 🛠️ Technologies Used
-* **Frontend:** HTML5, CSS3, JavaScript (ES6+)
-* **Backend & Hosting:** Firebase
+* **Frontend:** HTML5, CSS3, JavaScript (ES6+), PWA, Firebase Hosting
+* **Database & Auth:** Supabase (PostgreSQL)
+* **Backend:** Python, FastAPI, Aiogram on Render
 
-## ⚙️ Getting Started
-To view or modify this project locally:
+---
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/srabbbimqulov560/DashPos.git
+## Tuzilishi
+
+Do'konlar uchun kassa va boshqaruv tizimi. Kompyuter, planshet va telefonda ishlaydi, kassa internet uzilganda ham savdo qiladi.
+
+| Qism | Qayerda | Vazifasi |
+|---|---|---|
+| `public/` | Firebase Hosting | Sayt: `/kassa`, `/admin`, `/super-admin`, bosh sahifa |
+| `supabase/` | Supabase | PostgreSQL baza, login, barcha hisob-kitob va ruxsatlar |
+| `backend/` | Render | Telegram bot, kunlik hisobot, do'kon hisobi ochish, arizalar |
+| `dev/` | faqat lokal | Internetsiz sinov muhiti |
+
+Kassa va boshqaruv to'g'ridan-to'g'ri Supabase bilan ishlaydi. Render to'xtab qolsa ham savdo davom etadi.
+Brauzer jadvallarga kira olmaydi, faqat `0001_init.sql` dagi funksiyalarni chaqiradi. Do'kon foydalanuvchi loginidan aniqlanadi, savdo, qoldiq va qarz bitta tranzaksiyada yoziladi.
+Har chek qurilmada yaratilgan ID bilan ketadi, shuning uchun qayta yuborilsa ham ikki marta yozilmaydi.
+
+## Lokal ishga tushirish
+
+Node 20+ va Python 3.11+ kerak.
+
+```powershell
+npm install --prefix dev
+npm start --prefix dev
+```
+
+http://localhost:5050 ochiladi. Sinov loginlari `dev/server.mjs` boshida. Do'kon ochish va arizalar uchun backend ham kerak:
+
+```powershell
+python -m venv backend/.venv
+backend/.venv/Scripts/python -m pip install -r backend/requirements.txt
+```
+
+Sinovlar: `npm test --prefix dev` (baza), lokal server yoqilgan holda `backend/.venv/Scripts/python backend/test_main.py` (backend). Backend sinovi lokal serverdagi namuna do'konni Telegramga ulaydi, keyin serverni qayta yoqing.
+
+## Internetga chiqarish
+
+**1. Telegram.** @BotFather da eski bot tokenini bekor qiling (`/revoke`): u eski sayt kodida ochiq turgan. Yangi token faqat Render sozlamasiga yoziladi.
+
+**2. Supabase.**
+1. (`dashpos` loyihasida bajarilgan) SQL Editor'da `supabase/migrations/0001_init.sql` ni ishga tushiring.
+2. Authentication sozlamalarida yangi foydalanuvchilarning o'zi ro'yxatdan o'tishini (sign up) o'chiring.
+3. Authentication, Users bo'limida o'zingizga email va parol bilan foydalanuvchi oching, keyin SQL Editor'da:
+   `insert into super_admins select id from auth.users where email = 'SIZNING-EMAIL';`
+
+**3. Render.** Repozitoriydan Blueprint yarating (`render.yaml`) va qiymatlarni kiriting:
+
+| Nomi | Qiymat |
+|---|---|
+| `SUPABASE_URL` | Loyiha manzili |
+| `SUPABASE_SECRET_KEY` | Secret (yoki service_role) kalit. Saytga yozilmaydi |
+| `BOT_TOKEN` | Yangi token |
+| `ADMIN_CHAT_ID` | Arizalar boradigan Telegram ID |
+| `ALLOWED_ORIGINS` | Sayt manzili, bir nechta bo'lsa vergul bilan |
+
+**4. Rejali xabarlar.** `supabase/cron.sql` dagi `SERVICE` va `CRON_SECRET` ni almashtirib, SQL Editor'da bir marta ishga tushiring. `CRON_SECRET` ni Render o'zi yaratadi, uni Environment bo'limidan oling. Almashtirilgan faylni gitga qo'shmang.
+
+**5. Sayt.** `public/js/config.js` ni to'ldiring (faqat publishable yoki anon kalit), keyin:
+
+```powershell
+npx firebase-tools deploy --only hosting:dashpos
+```
+
+**6. Birinchi do'kon.** `/super-admin` ga kiring, Do'kon tugmasini bosing. Chiqqan loginlarni egasiga bering: egasi `/admin` da sotuvchi va mahsulot qo'shadi, kassa qurilmasi `/kassa` da kassa logini bilan ulanadi.
+
+Telefonda brauzer menyusidan "Bosh ekranga qo'shish" tanlansa, ilova kabi ochiladi.
+
+## Bilib qo'ying
+
+- Render bepul rejimda uxlab qoladi, uyg'onishi bir daqiqagacha cho'zilishi mumkin. Bu bot va arizalarga ta'sir qiladi, kassaga emas.
+- Supabase bepul loyihasi uzoq ishlatilmasa to'xtatiladi va avtomatik zaxira nusxa bermaydi. Haqiqiy do'konlar uchun pullik tarif tavsiya qilinadi.
+- Obuna tugasa yoki do'kon bloklansa, bazaning o'zi savdoni to'xtatadi.

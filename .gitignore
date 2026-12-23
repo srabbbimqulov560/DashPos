@@ -67,3 +67,10 @@ node_modules/
 
 # dataconnect generated files
 .dataconnect
+
+# DashPos
+.venv/
+__pycache__/
+
+# Eski bosh sahifa: ichida bekor qilinishi kerak bo'lgan bot tokeni bor
+/bosh sahifa dashpos/

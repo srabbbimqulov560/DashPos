@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Kassa | DashPos</title>
+  <meta name="theme-color" content="#0f42ef">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/img/favicon.png"><link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+  <link rel="manifest" href="/kassa.webmanifest">
+  <link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/kassa.css">
+  <script src="/vendor/supabase.js" defer></script>
+  <script type="module" src="/js/kassa.js"></script>
+</head>
+<body>
+  <div id="gate" class="auth"></div>
+  <div id="app" data-view="sale" hidden>
+    <header class="top"><img src="/img/logo.png" alt="DashPos"><strong id="store"></strong>
+      <button class="tag sync ok" id="sync" data-act="sync"></button>
+      <button class="btn btn-desk" data-act="view" data-v="sale">Sotuv</button><button class="btn btn-desk" data-act="view" data-v="debts">Qarzlar</button><button class="btn btn-desk" data-act="view" data-v="me" id="who"></button></header>
+    <main>
+      <section id="sale" class="view" aria-label="Mahsulotlar"><div class="find"><label><span id="find-i"></span><input id="q" type="search" placeholder="Nomi yoki kodi" aria-label="Mahsulot qidirish" autocomplete="off" enterkeyhint="search"></label><button class="btn" data-act="scan" id="scan" aria-label="Kamera bilan skanerlash"></button></div><div id="grid"></div><button class="bar" id="bar" data-act="view" data-v="cart" hidden></button></section>
+      <section id="debts" class="view" aria-label="Qarzlar"></section>
+      <section id="me" class="view" aria-label="Kassir va smena"></section>
+    </main>
+    <aside id="cart" aria-label="Savat"></aside>
+    <nav class="tabs" id="tabs" aria-label="Bo'limlar"></nav>
+  </div>
+</body>
+</html>

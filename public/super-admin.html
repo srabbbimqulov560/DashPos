@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Super admin | DashPos</title>
+  <meta name="theme-color" content="#0f42ef">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/img/favicon.png"><link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+
+  <link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/admin.css">
+  <script src="/vendor/supabase.js" defer></script>
+  <script type="module" src="/js/super-admin.js"></script>
+</head>
+<body>
+  <div id="gate" class="auth"></div>
+  <div id="app" hidden>
+    <nav class="side" id="side" aria-label="Bo'limlar"></nav>
+    <div><header class="m-top"><img src="/img/logo.png" alt="DashPos"><strong id="m-store"></strong><button class="icon-btn" data-act="theme" aria-label="Kun / tun rejimi" id="m-theme"></button></header><main class="page" id="page"></main></div>
+    <nav class="tabbar" id="tabbar" aria-label="Asosiy bo'limlar"></nav>
+  </div>
+</body>
+</html>

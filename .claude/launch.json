@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "dashpos", "runtimeExecutable": "node", "runtimeArgs": ["dev/server.mjs"], "port": 5050 },
+    { "name": "dashpos-real", "runtimeExecutable": "node", "runtimeArgs": ["dev/server.mjs", "real"], "port": 5051 }
+  ]
+}
