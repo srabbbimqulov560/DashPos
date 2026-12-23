@@ -1,13 +1,17 @@
 """Lokal sinov: avval `node dev/server.mjs`, keyin `python backend/test_main.py`. Telegramga hech narsa yuborilmaydi."""
 import os
+from datetime import date, timedelta
 
 os.environ.update(SUPABASE_URL=os.environ.get("TEST_URL", "http://localhost:5050"), SUPABASE_SECRET_KEY="dev-secret", CRON_SECRET="cron", ADMIN_CHAT_ID="999", ALLOWED_ORIGINS="http://localhost:5050")
 os.environ.pop("BOT_TOKEN", None)
 os.environ.pop("RENDER_EXTERNAL_URL", None)
+import uuid
+
 import httpx
 from aiogram import Bot
 from fastapi.testclient import TestClient
 
+import fiscal
 import main
 
 sent = []
@@ -40,7 +44,7 @@ with TestClient(main.app) as c:
     assert r.status_code == 200, r.text
     made = r.json()
     assert login(made["owner_email"], made["owner_password"]) and login(made["kassa_email"], made["kassa_password"])
-    assert c.post("/stores", json=new, headers=sup).status_code == 409
+    assert c.post("/stores", json=new | {"owner_email": "super@test.uz"}, headers=sup).status_code == 409  # egasi emas, lekin band email
     stores = httpx.post(f"{URL}/rest/v1/rpc/sa_stores", json={}, headers=sup).json()
     sid = next(s["id"] for s in stores if s["owner_email"] == made["owner_email"])
     mine = next(s["id"] for s in stores if s["owner_email"] == "egasi@test.uz")
@@ -52,7 +56,44 @@ with TestClient(main.app) as c:
     assert r.status_code == 200 and login(made["kassa_email"], r.json()["password"]) and not login(made["kassa_email"], made["kassa_password"])
     assert c.delete(f"/stores/{sid}", headers=own).status_code == 403
     assert c.delete(f"/stores/{sid}", headers=sup).status_code == 200 and not login(made["owner_email"], made["owner_password"])
+    # Shu egaga ikkinchi do'kon: yangi parol berilmaydi, o'chirilsa egasining hisobi qoladi
+    two = c.post("/stores", json=new | {"owner_email": "egasi@test.uz", "name": "Filial", "tier": "start"}, headers=sup).json()
+    assert two["owner_password"] is None and login(two["kassa_email"], two["kassa_password"])
+    second = next(s["id"] for s in httpx.post(f"{URL}/rest/v1/rpc/sa_stores", json={}, headers=sup).json() if s["name"] == "Filial")
+    assert c.post(f"/stores/{second}/password", json={"role": "kassa"}, headers=own).status_code == 200
+    assert httpx.post(f"{URL}/rest/v1/rpc/list_products", json={}, headers=own).status_code == 400
+    assert c.delete(f"/stores/{second}", headers=sup).status_code == 200 and login("egasi@test.uz")
+    # Fiskal navbat: sinov rejimi QR bermaydi, haqiqiy rejim operatorsiz xato beradi
+    rpc = lambda f, a, h=own: httpx.post(f"{URL}/rest/v1/rpc/{f}", json=a, headers=h).json()  # noqa: E731
+    kas = login("k100001@kassa.dashpos.uz")
+    good, seller = rpc("list_products", {})[0], rpc("list_sellers", {})[0]["id"]
+    def sale():
+        i = str(uuid.uuid4())
+        x = rpc("create_sale", {"p": {"id": i, "seller_id": seller, "items": [{"product_id": good["id"], "qty": 1, "price": good["price"]}], "pay": {"cash": good["price"]}}}, kas)
+        assert x["id"] == i, x
+        return i
+    assert c.get("/fiscal").json() == {"ready": False}
+    assert c.post(f"/fiscal/{sale()}", headers=kas).status_code == 404
+    rpc("save_settings", {"p": {"fiscal": "sinov"}})
+    a = sale(); f = c.post(f"/fiscal/{a}", headers=kas).json(); assert f["status"] == "tayyor" and f["result"]["url"] == "", f
+    assert c.post(f"/fiscal/{a}").status_code == 401 and c.post(f"/fiscal/{a}", headers=sup).status_code == 403
+    sale(); assert c.post("/cron/fiscal", headers={"X-Cron-Secret": "cron"}).json() == {"sent": 1}
+    rpc("save_settings", {"p": {"fiscal": "haqiqiy", "tin": "123456789", "legal_name": "MChJ", "address": "Toshkent"}})
+    a = sale(); f = c.post(f"/fiscal/{a}", headers=kas).json(); assert f["status"] == "xato" and "ulanmagan" in f["error"] and not f["result"], f
+    # Operator ulangandagi yo'l: soxta operator bilan
+    async def fake(p):
+        assert p["id"] == b and p["tin"] == "123456789"
+        return {"terminal": "T", "number": 1, "time": p["time"], "sign": "123", "url": "https://example.uz/chek"}
+    fiscal.haqiqiy, fiscal.IMPLEMENTED, fiscal.URL, fiscal.TOKEN = fake, True, "x", "x"
+    b = sale(); f = c.post(f"/fiscal/{b}", headers=kas).json(); assert f["status"] == "xato" and "MXIK" in f["error"], f
+    rpc("save_tax_codes", {"p": [{"code": good["code"], "mxik": "1" * 17}]})
+    f = c.post(f"/fiscal/{b}", headers=kas).json(); assert f["result"]["url"] == "https://example.uz/chek", f
+    rpc("save_settings", {"p": {"fiscal": "ochiq"}})
+    # Saytdagi xato administratorga boradi
+    n = len(sent); assert c.post("/errors", json={"app": "kassa", "message": "x is not defined"}, headers=kas).json()["ok"] and "Baraka market, kassa" in sent[-1][1] and len(sent) == n + 1
+    assert c.post("/errors", json={"app": "kassa", "message": "x"}).status_code == 401
     # Arizalar
+    sent.clear()
     lead = {"name": "Vali", "phone": "+998901112233", "store_name": "Do'kon", "store_type": "Oziq"}
     assert c.post("/leads", json=lead | {"phone": "123"}).status_code == 422
     assert [c.post("/leads", json=lead).status_code for _ in range(6)] == [200] * 5 + [429]
@@ -69,6 +110,11 @@ with TestClient(main.app) as c:
     h = {"X-Cron-Secret": "cron"}
     assert c.post("/cron/daily", headers=h).json() == {"sent": 1, "total": 1} and c.post("/cron/daily", headers=h).json()["total"] == 0
     assert c.post("/cron/low", headers=h).json()["sent"] == 1 and c.post("/cron/low", headers=h).json()["sent"] == 0
+    x = c.post("/cron/debts", headers=h).json(); assert x == {"sent": 1, "total": 1} and "Muddati o'tgan:" in sent[-1][1] and "Hasan Karimov" in sent[-1][1], (x, sent[-1]); print(sent[-1][1])
+    assert c.post("/cron/debts", headers=h).json()["total"] == 0
+    assert c.post("/cron/expiry", headers=h).json()["total"] == 0
+    rpc("sa_save_store", {"p": {"id": mine, "name": "Baraka market", "phone": "+998901234567", "plan": "oylik", "status": "faol", "ends_on": (date.today() + timedelta(days=3)).isoformat()}}, sup)
+    x = c.post("/cron/expiry", headers=h).json(); assert x["total"] in (0, 1) and (not x["total"] or "obuna 3 kundan" in sent[-1][1])
     rq = httpx.post(f"{URL}/rest/v1/rpc/sa_requests", json={}, headers=sup).json()
     q = next(x for x in rq if x["kind"] == "support")
     assert c.post(f"/requests/{q['id']}/reply", json={"text": "Salom"}, headers=own).status_code == 403

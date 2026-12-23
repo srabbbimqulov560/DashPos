@@ -16,7 +16,10 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import Message, Update
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+
+import fiscal
 
 log = logging.getLogger("dashpos")
 logging.basicConfig(level=logging.INFO)
@@ -47,9 +50,11 @@ def service_headers() -> dict:
     return h
 
 
-async def call(fn: str, args: dict | None = None, token: str | None = None):
-    """token berilsa, foydalanuvchi nomidan: huquqni baza tekshiradi."""
+async def call(fn: str, args: dict | None = None, token: str | None = None, store: str = ""):
+    """token berilsa, foydalanuvchi nomidan: huquqni baza tekshiradi. store: bir nechta do'koni bor egasi uchun."""
     headers = {"apikey": SECRET_KEY, "Authorization": f"Bearer {token}"} if token else service_headers()
+    if store:
+        headers["X-Store"] = check_id(store)
     try:
         r = await db.post(f"/rest/v1/rpc/{fn}", json=args or {}, headers=headers)
     except httpx.HTTPError as e:
@@ -76,6 +81,15 @@ async def auth_admin(method: str, path: str, body: dict | None = None) -> dict:
         log.error("auth %s %s", method, r.status_code)
         raise HTTPException(502, "Hisob yaratilmadi")
     return r.json() if r.content else {}
+
+
+UUID = re.compile(r"^[0-9a-f-]{36}$")
+
+
+def check_id(v: str) -> str:
+    if not UUID.match(v):
+        raise HTTPException(404, "Topilmadi")
+    return v
 
 
 def bearer(authorization: str) -> str:
@@ -115,6 +129,25 @@ def low_text(store: str, items: list[dict]) -> str:
     rows = [f"• {i['name']}: {num(i['stock'])} {i['unit']}" for i in items[:40]]
     more = [f"va yana {len(items) - 40} ta"] if len(items) > 40 else []
     return "\n".join([f"⚠️ {store}: kam qolgan mahsulotlar", "", *rows, *more])
+
+
+def dmy(d: str) -> str:
+    return ".".join(reversed(d.split("-")))
+
+
+def debts_text(store: str, today: str, items: list[dict]) -> str:
+    late = [i for i in items if i["due_on"] < today]
+    now = [i for i in items if i["due_on"] >= today]
+    row = lambda i: f"• {i['name']} {i['phone']}: {money(i['amount'])} so'm"  # noqa: E731
+    out = [f"💰 {store}: qaytarilishi kerak bo'lgan qarzlar"]
+    if now:
+        out += ["", "Bugun:"] + [row(i) for i in now[:30]]
+    if late:
+        out += ["", "Muddati o'tgan:"] + [f"{row(i)}, {dmy(i['due_on'])} dan" for i in late[:30]]
+    rest = max(0, len(now) - 30) + max(0, len(late) - 30)
+    if rest:
+        out.append(f"va yana {rest} kishi")
+    return "\n".join(out + ["", f"Jami: {money(sum(i['amount'] for i in items))} so'm"])
 
 
 async def send(chat, text: str) -> bool:
@@ -198,7 +231,15 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="DashPos", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET", "POST", "DELETE"], allow_headers=["Authorization", "Content-Type"])
+app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET", "POST", "DELETE"], allow_headers=["Authorization", "Content-Type", "X-Store"])
+
+
+@app.exception_handler(Exception)
+async def crash(request: Request, e: Exception):
+    # Kutilmagan server xatosi ham administratorga boradi; so'rov matni yuborilmaydi
+    if allow("crash", 5):
+        await send(ADMIN_CHAT_ID, f"🐞 Server xatosi\n{request.method} {request.url.path}\n{type(e).__name__}: {str(e)[:300]}")
+    return JSONResponse({"detail": "Serverda xato"}, 500)
 
 
 @app.get("/health")
@@ -245,6 +286,7 @@ class NewStore(BaseModel):
     phone: str = Field(pattern=r"^\+998\d{9}$")
     owner_email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=200)
     plan: Literal["oylik", "yillik", "vip"]
+    tier: Literal["start", "advanced", "pro"] = "pro"
     ends_on: date | None = None
 
 
@@ -261,10 +303,16 @@ async def create_store(s: NewStore, authorization: str = Header("")):
         raise HTTPException(400, "Tugash sanasini tanlang")
     kassa = f"k{secrets.randbelow(900000) + 100000}@{KASSA_DOMAIN}"
     owner_pw, kassa_pw, made = new_password(), new_password(), []
+    owner = await call("sa_owner", {"p_email": s.owner_email.lower()}, token)  # do'koni bor egasi: yangisi shu hisobga qo'shiladi
+
+    async def new_user(email: str, pw: str) -> str:
+        made.append((await auth_admin("POST", "", {"email": email, "password": pw, "email_confirm": True}))["id"])
+        return made[-1]
+
     try:
-        for email, pw in ((s.owner_email.lower(), owner_pw), (kassa, kassa_pw)):
-            made.append((await auth_admin("POST", "", {"email": email, "password": pw, "email_confirm": True}))["id"])
-        await call("sa_create_store", {"p": {**s.model_dump(mode="json"), "owner_email": s.owner_email.lower(), "kassa_email": kassa, "owner_user": made[0], "kassa_user": made[1]}}, token)
+        owner_id = owner or await new_user(s.owner_email.lower(), owner_pw)
+        kassa_id = await new_user(kassa, kassa_pw)
+        await call("sa_create_store", {"p": {**s.model_dump(mode="json"), "owner_email": s.owner_email.lower(), "kassa_email": kassa, "owner_user": owner_id, "kassa_user": kassa_id}}, token)
     except Exception:
         for uid in made:  # yarim ochilgan hisob qolmasin
             try:
@@ -272,20 +320,11 @@ async def create_store(s: NewStore, authorization: str = Header("")):
             except HTTPException:
                 log.error("yetim hisob qoldi: %s", uid)
         raise
-    return {"owner_email": s.owner_email.lower(), "owner_password": owner_pw, "kassa_email": kassa, "kassa_password": kassa_pw}
+    return {"owner_email": s.owner_email.lower(), "owner_password": None if owner else owner_pw, "kassa_email": kassa, "kassa_password": kassa_pw}
 
 
 class Role(BaseModel):
     role: Literal["owner", "kassa"]
-
-
-UUID = re.compile(r"^[0-9a-f-]{36}$")
-
-
-def check_id(v: str) -> str:
-    if not UUID.match(v):
-        raise HTTPException(404, "Topilmadi")
-    return v
 
 
 @app.post("/stores/{store_id}/password")
@@ -326,12 +365,71 @@ async def reply(request_id: int, body: Reply, authorization: str = Header("")):
     return {"ok": True}
 
 
+# ── Fiskal chek ──
+async def run_fiscal(receipt: str | None = None) -> int:
+    """Navbatdagi cheklarni operatorga yuboradi. Baza har chekni faqat bitta ishchiga beradi."""
+    done = 0
+    for p in await call("bot_fiscal_next", {"p_id": receipt}):
+        result, error = None, None
+        try:
+            result = await fiscal.submit(p)
+            done += 1
+        except fiscal.FiscalError as e:
+            error = str(e)
+        # Boshqa kutilmagan xatoda chek 'yuborilmoqda' holatida qoladi: operatorga yetgan bo'lishi mumkin, o'zi qayta ketmaydi
+        await call("bot_fiscal_done", {"p_id": p["id"], "p_result": result, "p_error": error})
+    return done
+
+
+@app.get("/fiscal")
+async def fiscal_ready():
+    return {"ready": fiscal.ready()}
+
+
+@app.post("/fiscal/{receipt_id}")
+async def fiscal_one(receipt_id: str, authorization: str = Header(""), x_store: str = Header("")):
+    token, args = bearer(authorization), {"p_id": check_id(receipt_id)}
+    f = await call("fiscal_get", args, token, x_store)
+    if not f:
+        raise HTTPException(404, "Fiskal chek topilmadi")
+    if f["status"] in ("kutmoqda", "xato"):
+        await run_fiscal(receipt_id)
+        f = await call("fiscal_get", args, token, x_store)
+    return f
+
+
+# ── Saytdagi xatolar ──
+class ClientError(BaseModel):
+    app: str = Field(max_length=20)
+    message: str = Field(min_length=1, max_length=500)
+
+
+@app.post("/errors")
+async def client_error(e: ClientError, authorization: str = Header(""), x_store: str = Header("")):
+    me = await call("my_profile", token=bearer(authorization), store=x_store)
+    if allow(f"err{me.get('store_id', 'super')}", 5) and allow("errors", 30):
+        await send(ADMIN_CHAT_ID, f"🐞 {me.get('store', 'Super admin')}, {e.app}\n{e.message}")
+    return {"ok": True}
+
+
+# ── Rejali vazifalar ──
 @app.post("/cron/{job}")
-async def cron(job: Literal["daily", "low"], x_cron_secret: str = Header("")):
+async def cron(job: Literal["daily", "low", "debts", "expiry", "fiscal"], x_cron_secret: str = Header("")):
     if not hmac.compare_digest(x_cron_secret.encode(), CRON_SECRET.encode()):
         raise HTTPException(403)
-    rows = await call("bot_daily" if job == "daily" else "bot_low_alerts")
+    if job == "fiscal":
+        return {"sent": await run_fiscal()}
+    rows = await call({"daily": "bot_daily", "low": "bot_low_alerts", "debts": "bot_debts", "expiry": "bot_expiring"}[job])
     sent = 0
     for x in rows:
-        sent += await send(x["chat"], report_text(x["store"], x["report"]) if job == "daily" else low_text(x["store"], x["items"]))
+        if job == "daily":
+            text = report_text(x["store"], x["report"])
+        elif job == "low":
+            text = low_text(x["store"], x["items"])
+        elif job == "debts":
+            text = debts_text(x["store"], x["today"], x["items"])
+        else:
+            text = f"⏳ {x['store']}: obuna {x['days']} kundan keyin, {dmy(x['ends_on'])} da tugaydi. Tugagach kassa to'xtaydi. Uzaytirish uchun shu yerga yozing."
+            await send(ADMIN_CHAT_ID, f"⏳ Obunasi tugayapti: {x['store']} {x['phone']}, {dmy(x['ends_on'])}")
+        sent += await send(x["chat"], text)
     return {"sent": sent, "total": len(rows)}

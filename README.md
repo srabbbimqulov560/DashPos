@@ -24,13 +24,13 @@ Do'konlar uchun kassa va boshqaruv tizimi. Kompyuter, planshet va telefonda ishl
 
 | Qism | Qayerda | Vazifasi |
 |---|---|---|
-| `public/` | Firebase Hosting | Sayt: `/kassa`, `/admin`, `/super-admin`, bosh sahifa |
+| `public/` | Firebase Hosting | Sayt: `/kassa`, `/admin`, `/super-admin`, `/qollanma`, bosh sahifa |
 | `supabase/` | Supabase | PostgreSQL baza, login, barcha hisob-kitob va ruxsatlar |
-| `backend/` | Render | Telegram bot, kunlik hisobot, do'kon hisobi ochish, arizalar |
+| `backend/` | Render | Telegram bot, hisobot va eslatmalar, do'kon hisobi ochish, arizalar, fiskal chek navbati |
 | `dev/` | faqat lokal | Internetsiz sinov muhiti |
 
 Kassa va boshqaruv to'g'ridan-to'g'ri Supabase bilan ishlaydi. Render to'xtab qolsa ham savdo davom etadi.
-Brauzer jadvallarga kira olmaydi, faqat `0001_init.sql` dagi funksiyalarni chaqiradi. Do'kon foydalanuvchi loginidan aniqlanadi, savdo, qoldiq va qarz bitta tranzaksiyada yoziladi.
+Brauzer jadvallarga kira olmaydi, faqat `supabase/migrations` dagi funksiyalarni chaqiradi. Do'kon foydalanuvchi loginidan aniqlanadi, savdo, qoldiq va qarz bitta tranzaksiyada yoziladi.
 Har chek qurilmada yaratilgan ID bilan ketadi, shuning uchun qayta yuborilsa ham ikki marta yozilmaydi.
 
 ## Lokal ishga tushirish
@@ -70,6 +70,7 @@ Sinovlar: `npm test --prefix dev` (baza), lokal server yoqilgan holda `backend/.
 | `BOT_TOKEN` | Yangi token |
 | `ADMIN_CHAT_ID` | Arizalar boradigan Telegram ID |
 | `ALLOWED_ORIGINS` | Sayt manzili, bir nechta bo'lsa vergul bilan |
+| `FISCAL_URL`, `FISCAL_TOKEN` | Fiskal operator bilan shartnomadan keyin. Hozir bo'sh |
 
 **4. Rejali xabarlar.** Render'dagi `CRON_SECRET` qiymatini (Environment bo'limi, uni Render o'zi yaratgan) Supabase'da Integrations, Vault bo'limiga `cron_secret` nomi bilan qo'shing. Keyin `supabase/cron.sql` ni SQL Editor'da bir marta ishga tushiring (`dashpos` loyihasida bajarilgan).
 
@@ -84,6 +85,18 @@ Eski manzil (shohjaxonr.web.app) yangi saytga `firebase.redirect.json` orqali yo
 **6. Birinchi do'kon.** `/super-admin` ga kiring, Do'kon tugmasini bosing. Chiqqan loginlarni egasiga bering: egasi `/admin` da sotuvchi va mahsulot qo'shadi, kassa qurilmasi `/kassa` da kassa logini bilan ulanadi.
 
 Telefonda brauzer menyusidan "Bosh ekranga qo'shish" tanlansa, ilova kabi ochiladi.
+
+## Yangi versiyani chiqarish tartibi
+
+Avval baza (yangi migratsiya), keyin GitHub (Render o'zi yangilanadi), eng oxirida sayt. Yangi sayt eski server bilan ishlamaydi. `supabase/cron.sql` ni qayta ishga tushirsa bo'ladi, takror vazifa ochilmaydi.
+
+## Fiskal chekni ulash
+
+Navbat, qayta yuborish, chekdagi QR va boshqaruvdagi Soliq bo'limi tayyor. Yetishmaydigani: operator bilan shartnoma va uning API hujjati.
+
+1. Operator hujjatiga qarab `backend/fiscal.py` dagi `haqiqiy` funksiyasini to'ldiring va `IMPLEMENTED = True` qiling. Kirish va chiqish maydonlari shu faylda yozilgan.
+2. Render'ga `FISCAL_URL` va `FISCAL_TOKEN` ni yozing.
+3. Do'kon egasi Soliq bo'limida STIR, nom, manzil va MXIK kodlarini to'ldiradi, keyin rejimni "Haqiqiy" qiladi. Ungacha "Sinov" rejimida butun yo'lni ko'rsa bo'ladi: hech narsa yuborilmaydi.
 
 ## Bilib qo'ying
 

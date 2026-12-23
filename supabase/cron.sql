@@ -11,3 +11,8 @@ revoke all on function private.tick(text) from public;
 select cron.schedule('dashpos-wake', '55 3-15 * * *', $$ select net.http_get('https://dashpos-api.onrender.com/health', timeout_milliseconds := 60000) $$);
 select cron.schedule('dashpos-low', '0 4-16 * * *', $$ select private.tick('low') $$);
 select cron.schedule('dashpos-daily', '1 16 * * *', $$ select private.tick('daily') $$);
+-- Har kuni 09:10 da muddati kelgan qarzlar, 10:05 da obuna eslatmasi
+select cron.schedule('dashpos-debts', '10 4 * * *', $$ select private.tick('debts') $$);
+select cron.schedule('dashpos-expiry', '5 5 * * *', $$ select private.tick('expiry') $$);
+-- Kassa yubora olmagan fiskal cheklar. Navbat bo'sh bo'lsa server bezovta qilinmaydi.
+select cron.schedule('dashpos-fiscal', '*/10 * * * *', $$ select private.tick('fiscal') where exists (select 1 from public.fiscal_receipts where status in ('kutmoqda','xato') and attempts < 8) $$);

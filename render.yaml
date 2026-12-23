@@ -16,3 +16,6 @@ services:
       - { key: ADMIN_CHAT_ID, sync: false }
       - { key: ALLOWED_ORIGINS, value: "https://dashposuz.web.app,https://dashpos-uz.web.app" }
       - { key: CRON_SECRET, generateValue: true }
+      # Fiskal operator bilan shartnomadan keyin to'ldiriladi (backend/fiscal.py)
+      - { key: FISCAL_URL, sync: false }
+      - { key: FISCAL_TOKEN, sync: false }

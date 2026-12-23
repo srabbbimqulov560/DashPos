@@ -26,13 +26,26 @@ export const addDays = (s, n) => new Date(Date.parse(s + 'T00:00:00Z') + n * 864
 export const dmy = s => s ? s.slice(0, 10).split('-').reverse().join('.') : '';
 export const time = d => new Intl.DateTimeFormat('ru-RU', { ...tz, hour: '2-digit', minute: '2-digit' }).format(new Date(d));
 export const when = d => dmy(day(d)) + ' ' + time(d);
+export const bad = m => Object.assign(new Error(m), { code: 'x' });   // foydalanuvchiga ko'rsatiladigan xato
+/** Qidiruv: talaffuzi yaqin harflar va tutuq belgilar bir xil hisoblanadi */
+export const simple = s => String(s || '').toLowerCase().replace(/q/g, 'k').replace(/h/g, 'x').replace(/v/g, 'b').replace(/['`‘’ʻʼ]/g, '');
+export const phone9 = p => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; };
+/** Mijoz qidirish: ism yoki telefonning istalgan qismi (bo'shliq va chiziqchasiz) */
+export const findPeople = (list, q) => { const f = simple(q.trim()), d = q.replace(/\D/g, ''); return !f ? list : list.filter(c => simple(c.name).includes(f) || (d.length > 1 && c.phone.replace(/\D/g, '').includes(d))); };
+export const daysTo = d => Math.round((Date.parse(d) - Date.parse(day())) / 864e5);
+export const dueText = d => { const n = daysTo(d); return n < 0 ? `${-n} kun o'tdi` : n === 0 ? 'Bugun' : n === 1 ? 'Ertaga' : dmy(d); };
+export const DSTATUS = { yangi: 'Yangi', yolda: "Yo'lda", yetkazildi: 'Yetkazildi', bekor: 'Bekor qilindi' };
 export const uid = () => crypto.randomUUID();
 export const METHODS = { cash: 'Naqd', card: 'Karta', visa: 'Visa', debt: 'Nasiya' };
 export const payText = s => Object.keys(METHODS).filter(k => s[k] > 0).map(k => METHODS[k]).join(' + ') || 'Naqd';
 
 // ── Supabase ──
 export let sb;
+let appName = '', storeId = '';
+/** Bir nechta do'koni bor egasi uchun: har so'rov qaysi do'konga tegishli ekanini aytadi */
+export const useStore = id => { storeId = id || ''; };
 export function connect(app) {
+  appName = app;
   sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { storageKey: 'dashpos-' + app, detectSessionInUrl: false } });
   return sb;
 }
@@ -41,24 +54,32 @@ export const isNetwork = e => e.code === 'NET';
 // Ma'lumot xatosi: qayta yuborish foyda bermaydi
 export const isInvalid = e => e.code === 'P0001' || /^2[23]/.test(e.code || '');
 export async function rpc(fn, args) {
-  const { data, error, status } = await sb.rpc(fn, args);
+  const q = sb.rpc(fn, args), { data, error, status } = await (storeId ? q.setHeader('X-Store', storeId) : q);
   if (!error) return data;
   if (!status) throw new ApiError("Internet bilan aloqa yo'q", 'NET');
   if (status >= 500 || status === 429) throw new ApiError("Server vaqtincha javob bermayapti, birozdan keyin urinib ko'ring", 'NET');
   const known = ['P0001', 'PT402', 'PT403'].includes(error.code);
-  if (!known) console.error(fn, error);
+  if (!known) { console.error(fn, error); if (error.code && error.code !== '42501' && !/^PGRST30/.test(error.code)) report(`${fn}: ${error.code} ${error.message}`); }
   throw new ApiError(known ? error.message : /^2[23]/.test(error.code || '') ? "Kiritilgan ma'lumot noto'g'ri. Maydonlarni tekshiring." : "Amal bajarilmadi. Qaytadan kiring yoki yordamga yozing.", error.code);
 }
 export async function api(path, body, method = 'POST') {
   const { data } = await sb.auth.getSession();
   let r;
   try {
-    r = await fetch(cfg.apiUrl + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token || ''}` }, body: body && JSON.stringify(body) });
+    r = await fetch(cfg.apiUrl + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token || ''}`, ...(storeId && { 'X-Store': storeId }) }, body: body && JSON.stringify(body) });
   } catch { throw new ApiError("Server bilan aloqa yo'q. Bir daqiqadan keyin qayta urinib ko'ring.", 'NET'); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new ApiError(typeof j.detail === 'string' ? j.detail : "Kiritilgan ma'lumot noto'g'ri", String(r.status));
   return j;
 }
+// Kutilmagan xatolar administratorga boradi. Bir xil xato bir marta, sahifada ko'pi bilan 5 ta.
+const told = new Set();
+export function report(msg) {
+  const m = String(msg || '').slice(0, 500); if (!sb || !m || told.has(m) || told.size >= 5) return; told.add(m);
+  sb.auth.getSession().then(({ data }) => data.session && api('/errors', { app: appName, message: m })).catch(() => {});
+}
+addEventListener('error', e => e.message && report(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
+addEventListener('unhandledrejection', e => { if (!e.reason?.code) report(e.reason?.stack || e.reason); });
 export async function signIn(email, password) {
   const { error } = await sb.auth.signInWithPassword({ email, password });
   if (error) throw new ApiError(error.status === 400 ? "Login yoki parol xato" : error.status === 429 ? "Juda ko'p urinish. Birozdan keyin qayta kiring." : "Internet bilan aloqa yo'q", error.status === 400 ? '400' : 'NET');
@@ -83,7 +104,7 @@ export function toast(msg, bad) {
 }
 export async function attempt(fn, btn) {
   if (btn) btn.disabled = true;
-  try { return await fn(); } catch (e) { if (!e.code) console.error(e); toast(e.message, true); } finally { if (btn) btn.disabled = false; }
+  try { return await fn(); } catch (e) { if (!e.code) { console.error(e); report(e.stack); } toast(e.message, true); } finally { if (btn) btn.disabled = false; }
 }
 /** Oyna: telefonda pastdan, kompyuterda markazda. submit(data, form) xato bersa oyna ochiq qoladi. */
 export function modal(title, body, { ok = 'Saqlash', cancel = 'Bekor qilish', danger, submit, init, wide } = {}) {
@@ -107,7 +128,7 @@ export function modal(title, body, { ok = 'Saqlash', cancel = 'Bekor qilish', da
       if (bad) { $('.err', d).textContent = (bad.closest('label')?.firstChild?.textContent?.trim() || 'Maydon') + ": to'g'ri to'ldiring"; bad.focus(); return; }
       const b = $('[data-ok]', d); if (over || !b || b.disabled) return; b.disabled = true; $('.err', d).textContent = '';
       try { const r = submit ? await submit(Object.fromEntries(new FormData(form)), form) : true; if (r !== false) done(r ?? true); }
-      catch (x) { if (!x.code) console.error(x); $('.err', d).textContent = x.message; }
+      catch (x) { if (!x.code) { console.error(x); report(x.stack); } $('.err', d).textContent = x.message; }
       finally { b.disabled = over; }
     });
     init?.(d, done);
@@ -135,20 +156,38 @@ export function theme(toggle) {
   const root = document.documentElement;
   if (toggle) localStorage.setItem('theme', root.dataset.theme === 'dark' ? 'light' : 'dark');
   root.dataset.theme = localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  $('meta[name=theme-color]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim());
 }
 theme();
 
 // ── Chek ──
-export function printReceipt(r) {
+/** QR faqat operator qaytargan haqiqiy havoladan chiziladi */
+async function qr(url) {
+  if (!/^https:\/\//.test(url || '')) return '';
+  if (!window.ZXingBrowser) await script('/vendor/zxing.js');
+  const s = new ZXingBrowser.BrowserQRCodeSvgWriter().write(url, 160, 160); s.setAttribute('viewBox', '0 0 160 160'); return new Raw(s.outerHTML);
+}
+export async function printReceipt(r) {
+  const f = r.fiscal, code = f?.url ? await qr(f.url).catch(() => '') : '';
   let box = $('#print'); if (!box) { box = document.createElement('div'); box.id = 'print'; document.body.append(box); }
   const row = (a, b, big) => html`<div class="r ${big && 'big'}"><span>${a}</span><span>${b}</span></div>`;
-  put(box, html`<h1>${r.store}</h1>${r.copy && html`<p class="c">NUSXA</p>`}<p class="c">${when(r.created_at)}</p><p>Sotuvchi: ${r.seller}</p>${r.customer && html`<p>Mijoz: ${r.customer}</p>`}<hr>
+  put(box, html`<h1>${r.store}</h1>${r.copy && html`<p class="c">NUSXA</p>`}<p class="c">${when(r.created_at)}</p><p>Sotuvchi: ${r.seller}</p>${r.customer && html`<p>Mijoz: ${r.customer}</p>`}${r.address && html`<p>Manzil: ${r.address}</p>`}<hr>
     ${r.items.map(i => html`<p>${i.name}</p>${row(`${qty(i.qty)} ${i.unit} x ${money(i.price)}`, money(lineSum(i.price, i.qty)))}`)}<hr>
-    ${row('Mahsulotlar', money(r.subtotal))}${r.delivery > 0 && row('Yetkazish', money(r.delivery))}${r.discount > 0 && row('Chegirma', '-' + money(r.discount))}
-    ${row('JAMI', som(r.total), true)}${Object.keys(METHODS).map(k => r[k] > 0 && row(METHODS[k], money(r[k])))}
+    ${row('Mahsulotlar', money(r.subtotal))}${r.delivery > 0 && row('Yetkazish', money(r.delivery))}${r.discount > 0 && row(r.discount_pct ? `Chegirma ${qty(r.discount_pct)}%` : 'Chegirma', '-' + money(r.discount))}
+    ${row('JAMI', som(r.total), true)}${Object.keys(METHODS).map(k => r[k] > 0 && row(k === 'debt' && r.cod ? 'Yetkazganda to\'lanadi' : METHODS[k], money(r[k])))}${r.debt > 0 && !r.cod && r.due_on && row('Qaytarish sanasi', dmy(r.due_on))}
     ${r.received > r.cash && html`${row('Berildi', money(r.received))}${row('Qaytim', money(r.received - r.cash))}`}
-    ${r.returned > 0 && row('Qaytarilgan', '-' + money(r.returned))}<hr><p class="c">Xaridingiz uchun rahmat!</p><p class="c">${String(r.id).slice(0, 8)}</p>`);
+    ${r.returned > 0 && row('Qaytarilgan', '-' + money(r.returned))}${r.unfiscal && html`<hr><p class="c">Fiskal chek hali olinmadi</p>`}${f && html`<hr>${f.mode === 'sinov' ? html`<p class="c">SINOV: bu fiskal chek emas</p>` : html`<p>Fiskal belgi: ${f.sign}</p><p>Kassa: ${f.terminal}, chek ${f.number}</p>`}${code && html`<div class="qr">${code}</div>`}`}<hr><p class="c">Xaridingiz uchun rahmat!</p><p class="c">${String(r.id).slice(0, 8)}</p>`);
   window.print();
+}
+
+// ── Shtrix-kod chizish (Code 128: harf ham, raqam ham bo'ladi) ──
+const C128 = '212222222122222221121223121322131222122213122312132212221213221312231212112232122132122231113222123122123221223211221132221231213212223112312131311222321122321221312212322112322211212123212321232121111323131123131321112313132113132311211313231113231311112133112331132131113123113321133121313121211331231131213113213311213131311123311321331121312113312311332111314111221411431111111224111422121124121421141122141221112214112412122114122411142112142211241211221114413111241112134111111242121142121241114212124112124211411212421112421211212141214121412121111143111341131141114113114311411113411311113141114131311141411131211412211214211232';
+export function code128(text) {
+  if (!/^[ -~]+$/.test(text)) return '';
+  let c; if (/^\d{4,}$/.test(text)) { c = [105, ...(text.slice(0, text.length & ~1).match(/../g)).map(Number)]; if (text.length % 2) c.push(100, text.charCodeAt(text.length - 1) - 32); } else c = [104, ...[...text].map(x => x.charCodeAt(0) - 32)];
+  c.push(c.reduce((s, v, i) => s + v * (i || 1), 0) % 103); const w = c.map(v => C128.substr(v * 6, 6)).join('') + '2331112';
+  let x = 0, d = ''; [...w].forEach((n, i) => { if (i % 2 === 0) d += `M${x} 0h${n}v40h-${n}z`; x += +n; });
+  return new Raw(`<svg viewBox="0 0 ${x} 40" preserveAspectRatio="none" shape-rendering="crispEdges"><path d="${d}"/></svg>`);
 }
 
 // ── Kamera bilan shtrix-kod ──

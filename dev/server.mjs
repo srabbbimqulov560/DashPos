@@ -26,6 +26,10 @@ for (let d = 34; d >= 0; d--) for (let k = 0; k < 4 + rnd(4); k++) {
   await K('create_sale', { p: { id: id(), created_at: iso(at), seller_id: S[rnd(5) < 3 ? 0 : 1], items, pay: { [m]: total }, customer: m === 'debt' ? cust[rnd(2)] : null } });
 }
 await db.query(`update products set stock = case when code like '%3' then 4 when code like '%7' then 0 else stock end, created_at = now() - interval '40 days'`);
+const couriers = await (async () => { for (const [name, phone] of [['Bekzod', '+998901110022'], ['Sardor', '+998901110033']]) await O('save_courier', { p: { name, phone } }); return (await O('list_deliveries', { p_from: date(now), p_to: date(now) })).couriers; })();
+const order = (name, phone, address, i, x = {}) => K('create_sale', { p: { id: id(), seller_id: S[0], items: [{ product_id: P[i].id, qty: 2, price: P[i].price }], delivery: 15000, cod: true, pay: { debt: P[i].price * 2 + 15000 }, customer: { id: id(), name, phone }, delivery_info: { address, deliver_on: date(now), deliver_time: '18:00', ...x } } });
+await order('Gulnora opa', '+998977770011', 'Chilonzor 9, 14-uy, 32-xonadon', 6); await order('Rustam aka', '+998977770022', "Yunusobod 4, maktab ro'parasi", 14, { deliver_time: '19:30', courier_id: couriers[0].id, note: "Yetib borishdan oldin qo'ng'iroq" });
+const zavod = await O('save_supplier', { p: { name: 'Orzu savdo', phone: '+998712223344', opening: 0 } }); await O('save_purchase', { p: { id: id(), supplier_id: zavod, items: [{ product_id: P[3].id, qty: 50, cost: 10400 }, { product_id: P[4].id, qty: 25, cost: 18800 }], paid: 300000, method: 'card', due_on: date(now + 7 * 24 * H), note: '' } });
 await O('save_expense_cat', { p: { type: 'korxona', name: 'Ijara', phone: '', person: '' } });
 await O('add_expense', { p: { cat_id: (await O('list_expenses', { p_from: date(now), p_to: date(now) })).cats[0].id, amount: 250000, spent_on: date(now), note: 'Dekabr' } });
 
@@ -34,7 +38,7 @@ const session = u => { const exp = Math.floor(Date.now() / 1000) + 3600, t = `${
 const view = u => ({ id: u.id, email: u.email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: iso(now) });
 const one = async (col, v) => (await db.query(`select * from auth.users where ${col} = $1`, [v])).rows[0];
 const headers = Object.fromEntries(JSON.parse(await readFile(new URL('../firebase.json', import.meta.url))).hosting.headers[0].headers.map(h => [h.key, h.key === 'Content-Security-Policy' ? h.value.replace("connect-src 'self'", `connect-src 'self' ${API}`) : h.value]));
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 let down = false;   // POST /dev/down va /dev/up: internet uzilishini sinash
 
 http.createServer(async (q, s) => {
@@ -52,7 +56,7 @@ http.createServer(async (q, s) => {
       if (q.method === 'PUT') { await db.query('update auth.users set password = $1 where id = $2', [body.password, t]); return json(200, view(await one('id', t))); }
       await db.query('delete from auth.users where id = $1', [t]); return json(200, {});
     }
-    if (p.startsWith('/rest/v1/rpc/')) try { return json(200, await rpc(db, service ? 'service_role' : uid ? 'authenticated' : 'anon', uid, p.slice(13), body) ?? null); } catch (e) { const m = /^PT(\d+)$/.exec(e.code); if (!m && e.code !== 'P0001') console.error(p, e.code, e.message); return json(m ? +m[1] : e.code === '42501' ? 401 : 400, { code: e.code, message: e.message }); }
+    if (p.startsWith('/rest/v1/rpc/')) try { return json(200, await rpc(db, service ? 'service_role' : uid ? 'authenticated' : 'anon', uid, p.slice(13), body, q.headers['x-store']) ?? null); } catch (e) { const m = /^PT(\d+)$/.exec(e.code); if (!m && e.code !== 'P0001') console.error(p, e.code, e.message); return json(m ? +m[1] : e.code === '42501' ? 401 : 400, { code: e.code, message: e.message }); }
     if (p === '/js/config.js' && !REAL) { s.writeHead(200, { ...headers, 'Content-Type': MIME['.js'] }); return s.end(`export default ${JSON.stringify({ supabaseUrl: `http://${q.headers.host}`, supabaseKey: 'dev', apiUrl: API, botName: 'test_bot', kassaDomain: 'kassa.dashpos.uz', supportPhone: '+998937606096', supportTelegram: 'r04_admin' })}`); }
     let f = decodeURIComponent(p); if (f.includes('..')) return json(400, {}); if (f === '/') f = '/index.html'; if (!extname(f)) f += '.html';
     const root = new URL('../public', import.meta.url).href; let code = 200, buf = await readFile(new URL(root + f)).catch(() => null); if (!buf) { code = 404; f = '/404.html'; buf = await readFile(new URL(root + f)); }
