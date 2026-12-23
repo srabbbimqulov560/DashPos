@@ -32,6 +32,8 @@ Do'konlar uchun kassa va boshqaruv tizimi. Kompyuter, planshet va telefonda ishl
 Kassa va boshqaruv to'g'ridan-to'g'ri Supabase bilan ishlaydi. Render to'xtab qolsa ham savdo davom etadi.
 Brauzer jadvallarga kira olmaydi, faqat `supabase/migrations` dagi funksiyalarni chaqiradi. Do'kon foydalanuvchi loginidan aniqlanadi, savdo, qoldiq va qarz bitta tranzaksiyada yoziladi.
 Har chek qurilmada yaratilgan ID bilan ketadi, shuning uchun qayta yuborilsa ham ikki marta yozilmaydi.
+Xodim boshqaruvga o'z logini bilan kiradi va faqat ruxsat berilgan bo'limlarni ko'radi: ruxsatni bazaning o'zi tekshiradi. Uning o'zgarishlari `audit` jadvaliga o'sha tranzaksiyaning ichida yoziladi, har daqiqadagi `dashpos-audit` vazifasi ularni egasining Telegramiga yuboradi.
+Kassa va boshqaruv alohida ilova bo'lib o'rnatiladi (`kassa.webmanifest`, `admin.webmanifest`), ish stolida ikkita yorliq chiqadi.
 
 ## Lokal ishga tushirish
 
@@ -53,7 +55,7 @@ Sinovlar: `npm test --prefix dev` (baza), lokal server yoqilgan holda `backend/.
 
 ## Internetga chiqarish
 
-**1. Telegram.** @BotFather da eski bot tokenini bekor qiling (`/revoke`): u eski sayt kodida ochiq turgan. Yangi token faqat Render sozlamasiga yoziladi.
+**1. Telegram.** Bot tokeni faqat Render sozlamasiga yoziladi. Kodga ham, saytga ham qo'yilmaydi.
 
 **2. Supabase.**
 1. (`dashpos` loyihasida bajarilgan) SQL Editor'da `supabase/migrations` dagi fayllarni raqami bo'yicha ketma-ket ishga tushiring.
@@ -67,7 +69,7 @@ Sinovlar: `npm test --prefix dev` (baza), lokal server yoqilgan holda `backend/.
 |---|---|
 | `SUPABASE_URL` | Loyiha manzili |
 | `SUPABASE_SECRET_KEY` | Secret (yoki service_role) kalit. Saytga yozilmaydi |
-| `BOT_TOKEN` | Yangi token |
+| `BOT_TOKEN` | @BotFather bergan token |
 | `ADMIN_CHAT_ID` | Arizalar boradigan Telegram ID |
 | `ALLOWED_ORIGINS` | Sayt manzili, bir nechta bo'lsa vergul bilan |
 | `FISCAL_URL`, `FISCAL_TOKEN` | Fiskal operator bilan shartnomadan keyin. Hozir bo'sh |

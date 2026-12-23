@@ -1,4 +1,4 @@
-import { $, $$, html, icon, put, som, money, num, qty, lineSum, isWeight, uid, time, day, addDays, dmy, daysTo, dueText, cfg, connect, rpc, api, signIn, toast, attempt, modal, confirmBox, field, attr, select, actions, theme, printReceipt, scan, installApp, isInvalid, report, bad, simple, phone9, findPeople, METHODS, DSTATUS } from './common.js';
+import { $, $$, html, icon, put, som, money, num, qty, lineSum, isWeight, uid, time, day, addDays, dmy, daysTo, dueText, cfg, connect, rpc, api, signIn, toast, attempt, modal, confirmBox, field, attr, select, actions, theme, printReceipt, scan, installApp, installButton, isInvalid, report, bad, simple, phone9, findPeople, METHODS, DSTATUS } from './common.js';
 
 const sb = connect('kassa');
 
@@ -6,8 +6,18 @@ const sb = connect('kassa');
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 let bound = read('k_bound', null);
 const key = k => `k_${k}_${bound?.store_id}`;
+// localStorage diskka bir necha soniya kechikib tushadi: tok o'chsa oxirgi cheklar yo'qolmasin deb ular IndexedDB'ga ham shu zahoti yoziladi
+const idb = new Promise((ok, no) => { const q = indexedDB.open('dashpos', 1); q.onupgradeneeded = () => q.result.createObjectStore('kv'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); idb.catch(() => {});
+const keep = (k, v) => idb.then(d => { d.transaction('kv', 'readwrite', { durability: 'strict' }).objectStore('kv').put(v, k); }).catch(() => {});
+const kept = k => idb.then(d => new Promise((ok, no) => { const q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => ok(q.result || []); q.onerror = () => no(q.error); })).catch(() => []);
+/** Ikkinchi nusxada qolgan cheklar navbatga qaytadi. Ortiqcha yuborilsa ham baza bir chekni ikki marta yozmaydi. */
+async function restore() {
+  const [q, f] = await Promise.all([kept(key('queue')), kept(key('failed'))]), have = new Set([...queue, ...failed].map(s => s.id)), miss = l => l.filter(s => !have.has(s.id));
+  if (miss(f).length) { failed = [...miss(f), ...failed]; write('failed', failed); miss(f).forEach(s => have.add(s.id)); }
+  if (miss(q).length) { queue = [...miss(q), ...queue]; write('queue', queue); countPending(); tick(); }
+}
 function write(k, v) {
-  const s = JSON.stringify(v);
+  const s = JSON.stringify(v); if (k === 'queue' || k === 'failed') keep(key(k), JSON.parse(s));
   try { localStorage.setItem(key(k), s); } catch {
     // Joy tugasa katalog nusxasi o'chadi (serverdan qayta olinadi), savdolar esa saqlanadi
     if (k === 'data') return;
@@ -16,20 +26,20 @@ function write(k, v) {
 }
 let data, carts, active, queue, failed, seller = null, allowNeg = {}, online = navigator.onLine, blocked = false, stats = null;
 const blank = () => ({ items: [], disc: null, dlv: null, cust: null });
-const DEF = { discounts: [3, 5, 10], discount_max: 100, debt_days: 15, delivery_fee: 0, delivery_free: 0, fiscal: 'ochiq' };
+const DEF = { discounts: [3, 5, 10], discount_max: 100, nasiya: false, debt_days: 15, delivery_fee: 0, delivery_free: 0, fiscal: 'ochiq' };
 const conf = k => data.settings?.[k] ?? DEF[k];
 function load() {
   data = read(key('data'), { products: [], customers: [], top: [], since: null });
   full = data.v !== 3; if (full) data = { ...data, customers: [], v: 3 };   // qarz qatorlari yo'q eski nusxa: to'liq qayta olinadi
   carts = read(key('carts'), [blank()]).map(({ discount, delivery: fee, ...c }) => ({ ...blank(), ...c, ...(discount > 0 && { disc: { t: 'sum', v: discount } }), ...(fee > 0 && { dlv: { fee, address: '', deliver_on: day(), deliver_time: '' } }) })); active = 0;
-  queue = read(key('queue'), []); failed = read(key('failed'), []);
+  queue = read(key('queue'), []); failed = read(key('failed'), []); restore(); navigator.storage?.persist?.().catch(() => {});
 }
 const cart = () => carts[active];
 const saveCarts = () => write('carts', carts);
 const product = id => data.products.find(p => p.id === id);
 /** Server qoldig'i minus hali yuborilmagan cheklar */
 let pend = {};
-const countPending = () => { pend = {}; for (const s of queue) for (const i of s.items) pend[i.product_id] = (pend[i.product_id] || 0) + i.qty; };
+const countPending = () => { pend = {}; for (const s of queue) for (const i of s.items || []) pend[i.product_id] = (pend[i.product_id] || 0) + i.qty; };
 const stock = p => Math.round((p.stock - (pend[p.id] || 0)) * 1000) / 1000;
 /** Chegirma foizda bo'lsa savat o'zgarganda qayta hisoblanadi; egasi qo'ygan chegaradan oshmaydi */
 function totals(c) {
@@ -96,15 +106,15 @@ async function enter(pin) {
 function open(s) {
   seller = { id: s.id, name: s.name, shift: s.shift }; stats = null; sessionStorage.setItem('k_seller', JSON.stringify(seller));
   $('#gate').hidden = true; $('#app').hidden = false; put('#gate', ''); $('#store').textContent = bound.name; put('#who', html`${icon('user')} ${s.name}`);
-  countPending(); view('sale'); renderGrid(); renderCart(); tick();
-  if (!s.shift && online) openShift();
+  countPending(); term = ''; view('sale'); renderGrid(); renderCart(); tick();
+  if (!s.shift) openShift(); else focusQ();
 }
 const lock = () => { sessionStorage.removeItem('k_seller'); gate(); };
 const setShift = v => { seller.shift = v; sessionStorage.setItem('k_seller', JSON.stringify(seller)); const p = read(key('pins'), {}); if (p[seller.id]) { p[seller.id].shift = v; write('pins', p); } renderMe(); };
 async function unbind() {
-  if (queue.length + failed.length) return toast(`${queue.length + failed.length} ta chek serverga yozilmagan. Avval ularni hal qiling.`, true);
+  if (queue.length + failed.length) return toast(`${queue.length + failed.length} ta yozuv serverga yetmagan. Avval ularni hal qiling.`, true);
   if (!await confirmBox('Qurilmani uzish', "Qayta ulash uchun kassa logini va paroli kerak bo'ladi.", 'Uzish')) return;
-  await sb.auth.signOut({ scope: 'local' }); ['data', 'carts', 'queue', 'failed', 'pins'].forEach(k => localStorage.removeItem(key(k))); localStorage.removeItem('k_bound'); sessionStorage.removeItem('k_seller'); bound = null; gate();
+  await sb.auth.signOut({ scope: 'local' }); keep(key('queue'), []); keep(key('failed'), []); ['data', 'carts', 'queue', 'failed', 'pins'].forEach(k => localStorage.removeItem(key(k))); localStorage.removeItem('k_bound'); sessionStorage.removeItem('k_seller'); bound = null; gate();
 }
 
 // ── Sinxronlash ──
@@ -114,6 +124,7 @@ async function tick() {
   try {
     while (queue.length) {
       const s = queue[0];
+      if (s.opening) { await sendShift(s); continue; }
       try {
         const r = await rpc('create_sale', { p: s });
         if (s.customer && r.customer_id && r.customer_id !== s.customer.id) { for (const x of queue) if (x.customer?.id === s.customer.id) x.customer.id = r.customer_id; full = true; }   // server shu telefonli eski mijozga yozdi
@@ -134,16 +145,27 @@ async function tick() {
   } catch (e) { online = false; blocked = e.code === 'PT402'; if (e.code !== 'NET') console.error(e); }
   finally { busy = false; renderSync(); if (again) { again = false; tick(); } }
 }
+/** Internetsiz ochilgan smena: server boshqa ochiq smenani qaytarsa, cheklar o'shanga o'tadi */
+async function sendShift(s) {
+  let v = null; try { v = await rpc('open_shift', { p_id: s.id, p_seller: s.seller_id, p_cash: s.cash, p_at: s.created_at }); } catch (e) { if (!isInvalid(e)) throw e; report(`Smena qabul qilinmadi: ${e.message}`); }
+  queue.shift(); for (const x of [...queue, ...failed]) if (x.shift_id === s.id) x.shift_id = v; write('queue', queue); write('failed', failed);
+  if (v === s.id) return; const p = read(key('pins'), {}); for (const x of Object.values(p)) if (x.shift?.id === s.id) x.shift = v && { ...x.shift, id: v }; write('pins', p); if (seller.shift?.id === s.id) setShift(v && { ...seller.shift, id: v });
+}
 function renderSync() {
-  const el = $('#sync'), n = queue.length; el.className = 'tag sync ' + (failed.length ? 'bad' : online && !n ? 'ok' : 'warn');
+  const el = $('#sync'), n = queue.filter(s => s.items).length; el.className = 'tag sync ' + (failed.length ? 'bad' : online && !n ? 'ok' : 'warn');
   put(el, failed.length ? `${failed.length} ta chek xato` : n ? `${n} ta chek kutmoqda` : online ? 'Onlayn' : 'Oflayn');
   let b = $('.block'); if (!blocked) b?.remove(); else if (!b) { b = document.createElement('div'); b.className = 'block auth'; put(b, html`<div class="stack"><h1>Do'kon bloklangan yoki obuna tugagan</h1><p>Kassani ochish uchun administratorga yozing. Yuborilmagan cheklar saqlanib turadi.</p><a class="btn primary" href="https://t.me/${cfg.supportTelegram}" target="_blank" rel="noopener">Telegram orqali yozish</a><button class="btn" data-act="sync">Qayta tekshirish</button></div>`); $('#app').append(b); }
 }
 
 // ── Mahsulotlar ──
+// Topilganlar maydon tozalangandan keyin ham turadi, yangi so'z yozilganda almashadi
+let term = '', qt, qc;
+const mouse = matchMedia('(pointer: fine)').matches, focusQ = () => { if (mouse && !$('dialog[open]') && $('#app').dataset.view === 'sale') $('#q').focus(); };
+const matches = t => { const f = simple(t); return data.products.filter(p => simple(p.name).includes(f) || p.code.toLowerCase().includes(t.toLowerCase())); };
+const search = t => { clearTimeout(qt); term = t; renderGrid(); }, clearQ = () => { clearTimeout(qc); $('#q').value = ''; };
 function renderGrid() {
-  const raw = $('#q').value.trim(), f = simple(raw); let list = data.products;
-  if (f) list = list.filter(p => simple(p.name).includes(f) || p.code.toLowerCase().includes(raw.toLowerCase()));
+  const raw = term; let list = raw ? matches(raw) : data.products;
+  $('#found').hidden = !raw; put('#found', raw && html`<span><b>${raw}</b> bo'yicha ${list.length} ta</span><button class="btn" data-act="allgoods">Hammasini ko'rsatish</button>`);
   const rank = new Map(data.top.map((id, i) => [id, i])); list = [...list].sort((a, b) => (rank.get(a.id) ?? 99) - (rank.get(b.id) ?? 99) || a.name.localeCompare(b.name));
   const inCart = Object.fromEntries(cart().items.map(i => [i.product_id, i.qty]));
   put('#grid', html`${list.slice(0, 60).map(p => { const s = stock(p); return html`<button class="tile ${inCart[p.id] && 'in'}" data-act="add" data-id="${p.id}"><span class="n">${p.name}</span>${inCart[p.id] && html`<span class="q">${qty(inCart[p.id])}</span>`}<span class="b"><span class="s ${s <= p.warning && 'low'}">${s <= 0 ? 'Tugagan' : `${qty(s)} ${p.unit}`}</span><span class="p">${money(p.price)}</span></span></button>`; })}
@@ -159,6 +181,7 @@ async function setQty(p, q) {
   if (!(q > 0)) c.items = c.items.filter(x => x !== i); else if (i) i.qty = q; else c.items.push({ product_id: p.id, name: p.name, unit: p.unit, price: p.price, qty: q });
   saveCarts(); renderCart(); renderGrid(); return true;
 }
+$('#grid').addEventListener('mousedown', e => { if (mouse && e.target.closest('.tile')) e.preventDefault(); });   // kursor qidiruvda qoladi
 const add = p => setQty(p, (cart().items.find(x => x.product_id === p.id)?.qty || 0) + 1);
 const byCode = code => data.products.find(p => p.code === code.trim());
 
@@ -246,7 +269,7 @@ function delivery() {
 function pay() {
   const c = cart(), t = totals(c), total = t.total; if (!c.items.length) return;
   if (c.dlv && (!c.dlv.address || !c.cust)) return delivery();
-  const types = { ...(c.dlv && { cod: 'Yetkazganda' }), ...METHODS, mix: 'Aralash' }; let method = Object.keys(types)[0], who;
+  const kinds = Object.fromEntries(Object.entries(METHODS).filter(([k]) => k !== 'debt' || conf('nasiya'))), types = { ...(c.dlv && { cod: 'Yetkazganda' }), ...kinds, mix: 'Aralash' }; let method = Object.keys(types)[0], who;
   const t0 = day(), quick = [...new Set([total, ...[10000, 50000, 100000, 200000].map(x => Math.ceil(total / x) * x)])].slice(0, 4);
   modal("To'lov", html`<div class="pay-total">${som(total)}</div><div class="seg" role="group" aria-label="To'lov turi">${Object.entries(types).map(([k, v]) => html`<button type="button" data-m="${k}">${v}</button>`)}</div><div class="stack" data-body></div><div class="stack" data-cust></div>
     <div class="stack" data-due hidden><div class="quick">${[7, 15, 30].map(x => html`<button type="button" class="btn" data-days="${x}">${x} kun</button>`)}</div><div class="cols">${field('Necha kunga', 'days', `inputmode="numeric" value="${conf('debt_days')}"`)}${field('Qaytarish sanasi', 'due_on', `type="date" min="${t0}" max="${addDays(t0, 365)}" value="${addDays(t0, conf('debt_days'))}"`)}</div></div>`, {
@@ -265,12 +288,12 @@ function pay() {
       const draw = () => {
         $$('[data-m]', d).forEach(b => b.setAttribute('aria-pressed', b.dataset.m === method));
         put(body, method === 'cash' ? html`${field('Mijoz berdi', 'received', `data-money inputmode="numeric" value="${money(total)}"`)}<div class="quick">${quick.map(x => html`<button type="button" class="btn" data-q="${x}">${money(x)}</button>`)}</div><div class="change"></div>`
-          : method === 'mix' ? html`<div class="cols">${Object.entries(METHODS).map(([k, v]) => html`<label class="field">${v}<input data-money data-part="${k}" inputmode="numeric" placeholder="0"></label>`)}</div><div class="change"></div>`
+          : method === 'mix' ? html`<div class="cols">${Object.entries(kinds).map(([k, v]) => html`<label class="field">${v}<input data-money data-part="${k}" inputmode="numeric" placeholder="0"></label>`)}</div><div class="change"></div>`
           : method === 'debt' ? html`${field("Hozir naqd to'laydi", 'down', 'data-money inputmode="numeric" placeholder="0"')}<div class="change"></div>`
           : method === 'cod' ? html`<p>${som(total)} ni kuryer mijozdan oladi. Pul kassaga topshirilganda Yetkazish bo'limida belgilanadi.</p>` : '');
         calc(); who.redraw(); if (method === 'cash' && matchMedia('(pointer: fine)').matches) $('[name=received]', d).select();
       };
-      who = picker($('[data-cust]', d), { chosen: c.cust, wantDebt: () => method === 'debt' || method === 'mix' });
+      who = picker($('[data-cust]', d), { chosen: c.cust, wantDebt: () => conf('nasiya') && (method === 'debt' || method === 'mix') });
       $('[data-cust]', d).hidden = !!c.dlv;   // yetkazishda mijoz oldin tanlangan
       d.addEventListener('click', e => {
         const m = e.target.closest('[data-m]'), q = e.target.closest('[data-q]'), n = e.target.closest('[data-days]');
@@ -305,9 +328,9 @@ function finish(sale, info) {
     if (debt) { x.debt += debt; x.debts = [...(x.debts || []), { id: sale.id, at: sale.created_at, amount: debt, left: debt, due_on: k.due_on || sale.delivery_info?.deliver_on, cod: sale.cod }]; } write('data', data);
   }
   countPending(); const r = { ...sale, ...sale.pay, store: bound.name, seller: seller.name, customer: k?.name, due_on: k?.due_on, address: sale.delivery_info?.address, items: info.items, subtotal: info.sub, discount: info.discount, total: info.total, received: info.received };
-  dropCart(); $('#q').value = ''; renderGrid(); view('sale'); tick(); last = r;
+  clearQ(); term = ''; dropCart(); view('sale'); tick(); last = r;
   const fiscal = conf('fiscal') === 'ochiq' ? null : getFiscal(sale.id).then(x => { r.fiscal = x; r.unfiscal = !x; }), print = async () => { await fiscal; printReceipt(r); };
-  if (autoPrint()) setTimeout(print, 50); else setTimeout(() => modal('Savdo saqlandi', html`<div class="pay-total">${som(r.total)}</div>${r.received > r.total && html`<div class="change"><span>Qaytim</span><span class="good">${som(r.received - r.total)}</span></div>`}${r.debt > 0 && html`<p>${r.cod ? `${dueText(sale.delivery_info.deliver_on)} yetkaziladi, pulini kuryer oladi.` : `${r.customer}: ${som(r.debt)} qarz, ${dmy(r.due_on)} gacha.`}</p>`}`, { ok: 'Yangi savdo', cancel: 'Chek chiqarish' }).then(v => v || print()), 50);
+  if (autoPrint()) setTimeout(print, 50); else setTimeout(() => modal('Savdo saqlandi', html`<div class="pay-total">${som(r.total)}</div>${r.received > r.total && html`<div class="change"><span>Qaytim</span><span class="good">${som(r.received - r.total)}</span></div>`}${r.debt > 0 && html`<p>${r.cod ? `${dueText(sale.delivery_info.deliver_on)} yetkaziladi, pulini kuryer oladi.` : `${r.customer}: ${som(r.debt)} qarz, ${dmy(r.due_on)} gacha.`}</p>`}`, { ok: 'Yangi savdo', cancel: 'Chek chiqarish' }).then(v => { if (!v) print(); focusQ(); }), 50);
 }
 let last = null;
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -355,7 +378,33 @@ function stepDelivery({ id, s }) {
   const send = async (x = {}) => { data.deliveries = data.deliveries.map(y => y.id === id ? { ...y, status: s } : y); try { await rpc('delivery_set', { p: { id, status: s, pay_id, seller_id: seller.id, ...x } }); toast(`${d.name}: ${DSTATUS[s].toLowerCase()}`); } finally { await tick(); renderDeliveries(); } };
   if (s === 'yolda') return modal('Kuryerga berish', Object.keys(couriers).length ? select('Kuryer', 'courier_id', couriers, d.courier_id) : html`<p>Kuryer hali qo'shilmagan. Egasi boshqaruvdagi Yetkazish bo'limida qo'shadi. Buyurtma kuryersiz ham yo'lga chiqadi.</p>`, { ok: "Yo'lga chiqdi", submit: f => send({ courier_id: f.courier_id || null }) });
   if (s === 'bekor') return modal('Buyurtmani bekor qilish', html`<p>Tovar omborga qaytadi, savdo hisobotdan chiqadi.</p>`, { ok: 'Bekor qilish', cancel: "Yo'q", danger: true, submit: () => send() });
-  modal('Yetkazildi', d.due > 0 ? html`<p>Kuryer olgan pul: <strong>${som(d.due)}</strong></p>${select('Pul', 'method', { cash: 'Naqd, kassaga topshirildi', card: "Kartaga o'tkazildi", visa: 'Visa', '': "Mijoz to'lamadi, qarzga yozilsin" }, 'cash')}` : html`<p>Buyurtma oldindan to'langan.</p>`, { ok: 'Tasdiqlash', submit: f => send({ method: f.method || null }) });
+  modal('Yetkazildi', d.due > 0 ? html`<p>Kuryer olgan pul: <strong>${som(d.due)}</strong></p>${select('Pul', 'method', { cash: 'Naqd, kassaga topshirildi', card: "Kartaga o'tkazildi", visa: 'Visa', ...(conf('nasiya') && { '': "Mijoz to'lamadi, qarzga yozilsin" }) }, 'cash')}` : html`<p>Buyurtma oldindan to'langan.</p>`, { ok: 'Tasdiqlash', submit: f => send({ method: f.method || null }) });
+}
+
+// ── Cheklar va qaytarish: server tekshiradi, shuning uchun internet kerak ──
+let sales = [], st;
+function renderSales() {
+  if (!$('#rq')) { put('#ret', html`<div class="find"><label>${icon('search')}<input id="rq" type="search" placeholder="Chek raqami, mahsulot yoki mijoz" aria-label="Chek qidirish" autocomplete="off"></label></div><div class="list" id="rl"></div>`); $('#rq').oninput = () => { clearTimeout(st); st = setTimeout(renderSales, 300); }; }
+  const q = $('#rq').value.trim(), box = $('#rl');
+  rpc('kassa_sales', { p_q: q }).then(l => { if ($('#rq').value.trim() !== q) return; sales = l; put(box, l.length ? l.map(s => html`<div class="row"><button class="open" data-act="sale" data-id="${s.id}"><b>${s.items.map(i => i.name).join(', ')}</b><span class="muted">${day(s.created_at) === day() ? 'Bugun' : dmy(day(s.created_at))} ${time(s.created_at)}, ${s.seller}, chek ${s.id.slice(0, 8)}</span>${s.returned > 0 && html`<span class="tag warn">${s.returned >= s.total - s.delivery ? 'Qaytarilgan' : `${money(s.returned)} qaytarilgan`}</span>`}</button><b>${money(s.total)}</b></div>`) : html`<p class="empty">${q ? 'Bunday chek topilmadi. Oxirgi 90 kunlik cheklar qidiriladi.' : "Hali chek yo'q"}</p>`); },
+    e => put(box, html`<p class="empty">${e.code === 'NET' ? "Cheklarni ko'rish va qaytarish uchun internet kerak. Sotuv internetsiz ham ishlaydi." : e.message}</p>`));
+}
+function returnSale({ id }) {
+  const s = sales.find(x => x.id === id), left = i => Math.round((i.qty - i.returned_qty) * 1000) / 1000, can = s.items.filter(i => left(i) > 0), rid = uid();
+  const receipt = x => printReceipt({ ...s, ...x, store: bound.name, copy: true });
+  modal(`Chek ${id.slice(0, 8)}`, html`<p class="muted">${dmy(day(s.created_at))} ${time(s.created_at)}, ${s.seller}${s.customer && `, mijoz ${s.customer}`}</p><div class="kv">${s.items.map(i => html`<div><span>${i.name}<br><small class="muted">${qty(i.qty)} ${i.unit} x ${money(i.price)}${i.returned_qty > 0 && `, ${qty(i.returned_qty)} ${i.unit} qaytarilgan`}</small></span>${left(i) > 0 ? html`<label class="ret-q"><span class="muted">Qaytadi</span><input data-item="${i.id}" data-max="${left(i)}" inputmode="decimal" placeholder="0" aria-label="${i.name}: qaytadigan miqdor"></label>` : html`<span class="tag">qaytgan</span>`}</div>`)}<div class="sumline"><span>Chek summasi</span><b>${som(s.total)}</b></div></div>
+    ${can.length > 0 && html`<button type="button" class="btn" data-all>Hammasini qaytarish</button><div class="cols">${select('Pul qanday qaytadi', 'method', { cash: 'Naqd', card: 'Karta', visa: 'Visa' }, s.cash > 0 || !(s.card + s.visa) ? 'cash' : s.card > 0 ? 'card' : 'visa')}${field('Sababi', 'note', 'required maxlength="200" placeholder="Masalan: yaroqsiz"')}</div>${field('Ruxsati bor xodim PIN-kodi', 'pin', 'type="password" inputmode="numeric" required pattern="[0-9]{4}" maxlength="4" autocomplete="off"', "Kim qaytargani egasining tarixida ko'rinadi")}`}`, {
+    ok: can.length ? 'Qaytarish' : '', cancel: 'Chek nusxasi', danger: true,
+    init: d => { const a = $('[data-all]', d); if (a) a.onclick = () => $$('[data-item]', d).forEach(x => { x.value = qty(+x.dataset.max); }); $('footer [data-close]', d).onclick = () => receipt({}); },
+    submit: async (f, form) => {
+      const items = $$('[data-item]', form).map(x => ({ item_id: +x.dataset.item, qty: num(x.value), max: +x.dataset.max })).filter(x => x.qty);
+      if (!items.length) throw bad('Qaytadigan miqdorni yozing'); if (items.some(x => x.qty < 0 || x.qty > x.max)) throw bad("Miqdor sotilganidan ko'p bo'lmasin");
+      const r = await rpc('kassa_return', { p: { id: rid, sale_id: id, method: f.method, note: f.note.trim(), shift_id: seller.shift?.id || null, items: items.map(({ item_id, qty: q }) => ({ item_id, qty: q })) }, p_pin: f.pin });
+      if (r.error) { form.pin.value = ''; throw bad(r.error); }
+      tick(); renderSales();
+      setTimeout(() => modal('Qaytarildi', html`<p class="muted">Mijozga qaytariladi</p><div class="pay-total">${som(r.paid)}</div>${r.debt_part > 0 && html`<p>${som(r.debt_part)} mijozning to'lanmagan summasidan ayrildi.</p>`}<p>Tovar omborga qo'shildi. Qaytargan: ${r.by}.</p>`, { ok: 'Tayyor', cancel: 'Chek chiqarish' }).then(v => v || receipt({ returned: s.returned + r.amount })), 50);
+    },
+  });
 }
 
 // ── Kassir ──
@@ -364,10 +413,10 @@ function renderMe() {
   put('#me', html`<div class="me"><h1>${seller.name}</h1><div class="box"><span class="muted">Bugungi savdo</span><span class="big">${stats ? som(stats.revenue) : '...'}</span>${stats && html`<span>${stats.receipts} ta chek. Ulushingiz (${qty(stats.percentage)}%): <strong>${som(stats.share)}</strong></span>`}</div>
     <div class="box">${seller.shift ? html`<span>Smena ochiq: ${time(seller.shift.opened_at)} dan</span><button class="btn" data-act="closeshift">Smenani yopish</button>` : html`<span>Smena ochilmagan</span><button class="btn primary" data-act="openshift">Smena ochish</button>`}</div>
     ${failed.length > 0 && html`<div class="box"><h3 class="bad-t">Serverda qabul qilinmagan cheklar</h3>${failed.map((s, i) => html`<div><b>${som(Object.values(s.pay).reduce((a, b) => a + b, 0))}</b>, ${time(s.created_at)}: ${s.error}<div class="quick" style="margin-top:8px"><button class="btn" data-act="retry" data-i="${i}">Qayta yuborish</button><button class="btn ghost-bad" data-act="dropfail" data-i="${i}">O'chirish</button></div></div>`)}</div>`}
-    <div class="box"><label class="check"><input type="checkbox" id="ap" ${autoPrint() && 'checked'}>Chekni avtomatik chiqarish</label>${last && html`<button class="btn" data-act="reprint">${icon('printer')} Oxirgi chekni chiqarish</button>`}<button class="btn" data-act="theme">${icon('moon')} Kun / tun rejimi</button><button class="btn" data-act="lock">${icon('log-out')} Kassirni almashtirish</button></div></div>`);
+    <div class="box"><label class="check"><input type="checkbox" id="ap" ${autoPrint() && 'checked'}>Chekni avtomatik chiqarish</label>${last && html`<button class="btn" data-act="reprint">${icon('printer')} Oxirgi chekni chiqarish</button>`}<button class="btn" data-act="view" data-v="ret">${icon('rotate-ccw')} Cheklar va qaytarish</button>${installButton()}<button class="btn" data-act="theme">${icon('moon')} Kun / tun rejimi</button><button class="btn" data-act="lock">${icon('log-out')} Kassirni almashtirish</button></div></div>`);
   $('#ap').onchange = e => localStorage.setItem('k_print', e.target.checked ? '1' : '0');
 }
-const openShift = () => modal('Smena ochish', html`${field('Kassadagi naqd pul', 'cash', 'data-money inputmode="numeric" placeholder="0"', "Smena oxirida kassani solishtirish uchun kerak")}`, { ok: 'Ochish', cancel: 'Keyinroq', submit: async f => { const id = await rpc('open_shift', { p_id: uid(), p_seller: seller.id, p_cash: num(f.cash.replace(/\D/g, '')) }); setShift({ id, opened_at: new Date().toISOString() }); } });
+const openShift = () => modal('Smena ochish', html`${field('Kassadagi naqd pul', 'cash', 'data-money inputmode="numeric" placeholder="0"', "Smena oxirida kassani solishtirish uchun kerak")}`, { ok: 'Ochish', cancel: 'Keyinroq', submit: f => { const x = { id: uid(), opening: true, seller_id: seller.id, cash: num(f.cash.replace(/\D/g, '')), created_at: new Date().toISOString() }; queue.push(x); write('queue', queue); setShift({ id: x.id, opened_at: x.created_at }); tick(); } }).then(focusQ);
 async function closeShift() {
   await tick(); if (queue.length || busy) return toast("Avval barcha cheklar yuborilishi kerak. Internetni tekshiring.", true);
   let r; const ok = await modal('Smenani yopish', html`${field('Kassadagi naqd pul (sanab yozing)', 'cash', 'data-money inputmode="numeric" required')}${field('Izoh', 'note', 'maxlength="300"')}`, { ok: 'Yopish', submit: async f => { r = await rpc('close_shift', { p_id: seller.shift.id, p_counted: num(f.cash.replace(/\D/g, '')), p_note: f.note }); } });
@@ -376,26 +425,31 @@ async function closeShift() {
 }
 
 // ── Navigatsiya ──
+const debtsOn = () => conf('nasiya') || data.customers.some(c => owes(c) > 0);   // o'chirilgan bo'lsa ham eski qarz yig'iladi
 function renderTabs() {
+  $('.top [data-v=debts]').hidden = !debtsOn();
   const v = $('#app').dataset.view, n = cart().items.length, a = (data.deliveries || []).filter(d => d.status === 'yangi' || d.status === 'yolda').length;
   $('.top [data-v=dlv]').textContent = `Yetkazish${a ? ` (${a})` : ''}`;
-  put('#tabs', [['sale', 'store', 'Sotuv'], ['cart', 'shopping-cart', 'Savat'], ['dlv', 'truck', 'Yetkazish'], ['debts', 'notebook-pen', 'Qarzlar'], ['me', 'user', 'Kassir']].map(([k, i, t]) => html`<button data-act="view" data-v="${k}" aria-current="${k === v}">${icon(i)}${t}${(k === 'cart' ? n : k === 'dlv' && a) > 0 && html`<span class="cnt">${k === 'cart' ? n : a}</span>`}</button>`));
+  put('#tabs', [['sale', 'store', 'Sotuv'], ['cart', 'shopping-cart', 'Savat'], ['dlv', 'truck', 'Yetkazish'], ['debts', 'notebook-pen', 'Qarzlar'], ['ret', 'receipt-text', 'Cheklar'], ['me', 'user', 'Kassir']].filter(([k]) => k !== (debtsOn() ? 'ret' : 'debts')).map(([k, i, t]) => html`<button data-act="view" data-v="${k}" aria-current="${k === v}">${icon(i)}${t}${(k === 'cart' ? n : k === 'dlv' && a) > 0 && html`<span class="cnt">${k === 'cart' ? n : a}</span>`}</button>`));
 }
-function view(v) { $('#app').dataset.view = v; renderTabs(); if (v === 'debts') renderDebts(); if (v === 'dlv') renderDeliveries(); if (v === 'me') renderMe(); }
+function view(v) { $('#app').dataset.view = v; renderTabs(); if (v === 'debts') renderDebts(); if (v === 'ret') renderSales(); if (v === 'dlv') renderDeliveries(); if (v === 'me') renderMe(); }
 put('#find-i', icon('search')); put('#scan', icon('scan-line'));
 actions({
-  view: d => view(d.v), add: d => { const p = product(d.id); if (p) add(p); }, pick: d => pick(+d.i), pay, unbind, lock, theme: () => theme(true),
+  view: d => view(d.v), add: async d => { const p = product(d.id); if (p) { clearQ(); await add(p); focusQ(); } }, allgoods: () => { clearQ(); search(''); focusQ(); }, pick: d => pick(+d.i), pay, unbind, lock, theme: () => theme(true),
   step: d => { const i = cart().items[d.k], p = product(i.product_id); if (p) setQty(p, i.qty + d.d * (isWeight(p.unit) ? .1 : 1)); else { cart().items.splice(d.k, 1); saveCarts(); renderCart(); } },
   newcart: () => { carts.push(blank()); saveCarts(); pick(carts.length - 1); },
   delcart: async () => { if (!cart().items.length || await confirmBox('Savatni yopish', "Undagi mahsulotlar o'chadi.", 'Yopish')) dropCart(); },
   clear: async () => { if (await confirmBox('Savatni tozalash', "Barcha mahsulotlar savatdan olib tashlanadi.", 'Tozalash')) { carts[active] = blank(); saveCarts(); renderCart(); renderGrid(); } },
   scan: () => scan(async code => { const p = byCode(code); return p ? (await add(p), `${p.name}: savatga qo'shildi`) : `${code} topilmadi`; }),
-  sync: () => failed.length ? view('me') : tick(), paydebt: payDebt, debtor, dfilter: d => { dfilter = d.k; renderDebts(); }, delivery, dstep: stepDelivery,
+  sync: () => failed.length ? view('me') : tick(), paydebt: payDebt, debtor, sale: returnSale, dfilter: d => { dfilter = d.k; renderDebts(); }, delivery, dstep: stepDelivery,
   disc: d => { const on = cart().disc?.t === 'pct' && cart().disc.v === +d.v; setDisc(on ? 0 : +d.v, 'pct'); renderCart(); }, discunit: () => { discUnit = (cart().disc?.t || discUnit) === 'pct' ? 'sum' : 'pct'; setDisc(0); renderCart(); $('#disc').focus(); }, openshift: openShift, closeshift: (_, b) => attempt(closeShift, b), reprint: async () => { if (last.unfiscal) { last.fiscal = await getFiscal(last.id); last.unfiscal = !last.fiscal; } printReceipt({ ...last, copy: true }); },
   retry: d => { const [s] = failed.splice(d.i, 1); delete s.error; queue.push(s); write('queue', queue); write('failed', failed); countPending(); renderMe(); tick(); },
   dropfail: async d => { if (await confirmBox("Chekni o'chirish", "Bu savdo hisobotga tushmaydi va qoldiqdan ayrilmaydi.", "O'chirish")) { failed.splice(d.i, 1); write('failed', failed); renderMe(); renderSync(); } },
 });
-let qt; $('#q').addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(renderGrid, 120); });
+$('#q').addEventListener('input', () => {
+  const v = $('#q').value.trim(); clearTimeout(qt); clearTimeout(qc); qt = setTimeout(() => search(v), 120);
+  if (v) qc = setTimeout(() => { if (matches(v).length) clearQ(); }, 2000);   // yozish tugadi: maydon keyingi so'zga bo'shaydi
+});
 // USB/Bluetooth skaner: tez terilgan belgilar + Enter
 let buf = '', bt;
 document.addEventListener('keydown', e => {
@@ -403,9 +457,12 @@ document.addEventListener('keydown', e => {
   if ($('dialog[open]')) return;
   if (e.key === 'Enter') {
     const typed = e.target.id === 'q' ? e.target.value.trim() : ''; const code = typed || (buf.length >= 3 ? buf : ''); buf = ''; if (!code) return; e.preventDefault();
-    const p = byCode(code); if (p) { $('#q').value = ''; add(p); renderGrid(); } else { toast(`${code} topilmadi`, true); }
+    const p = byCode(code), l = p || !typed ? [] : matches(code);
+    if (p || l.length === 1) { clearQ(); search(p ? '' : code); add(p || l[0]).then(focusQ); } else if (l.length) { clearQ(); search(code); } else { toast(`${code} topilmadi`, true); $('#q').select(); }
+  } else if (e.key === 'Escape' && term) { clearQ(); search('');
   } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
     if (e.target.matches?.('input')) return;
+    if (mouse && e.key !== ' ' && ['sale', 'cart'].includes($('#app').dataset.view)) { view('sale'); focusQ(); return; }   // yozilgan harf ham, skaner kodi ham qidiruvga tushadi
     buf += e.key; clearTimeout(bt); bt = setTimeout(() => { buf = ''; }, 80);
   }
 });

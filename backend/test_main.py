@@ -2,7 +2,7 @@
 import os
 from datetime import date, timedelta
 
-os.environ.update(SUPABASE_URL=os.environ.get("TEST_URL", "http://localhost:5050"), SUPABASE_SECRET_KEY="dev-secret", CRON_SECRET="cron", ADMIN_CHAT_ID="999", ALLOWED_ORIGINS="http://localhost:5050")
+os.environ.update(SUPABASE_URL=os.environ.get("TEST_URL", "http://127.0.0.1:5050"), SUPABASE_SECRET_KEY="dev-secret", CRON_SECRET="cron", ADMIN_CHAT_ID="999", ALLOWED_ORIGINS="http://localhost:5050")
 os.environ.pop("BOT_TOKEN", None)
 os.environ.pop("RENDER_EXTERNAL_URL", None)
 import uuid
@@ -110,7 +110,23 @@ with TestClient(main.app) as c:
     h = {"X-Cron-Secret": "cron"}
     assert c.post("/cron/daily", headers=h).json() == {"sent": 1, "total": 1} and c.post("/cron/daily", headers=h).json()["total"] == 0
     assert c.post("/cron/low", headers=h).json()["sent"] == 1 and c.post("/cron/low", headers=h).json()["sent"] == 0
-    x = c.post("/cron/debts", headers=h).json(); assert x == {"sent": 1, "total": 1} and "Muddati o'tgan:" in sent[-1][1] and "Hasan Karimov" in sent[-1][1], (x, sent[-1]); print(sent[-1][1])
+    # Xodim logini: egasi ochadi, xodim faqat ruxsatidagi ishni qiladi, o'zgarish egasining Telegramiga bir marta boradi
+    assert c.post(f"/staff/{seller}", headers=kas).status_code == 403 and c.post(f"/staff/{uuid.uuid4()}", headers=own).status_code == 400 and c.post(f"/staff/{seller}").status_code == 401
+    name = rpc("list_sellers", {})[0]["name"]
+    rpc("save_seller", {"p": {"id": seller, "name": name, "percentage": 0, "perms": ["mahsulot"]}})
+    a = c.post(f"/staff/{seller}", headers=own).json(); b = c.post(f"/staff/{seller}", headers=own).json(); assert a["login"] == b["login"] and not login(a["login"], a["password"])
+    stf = login(b["login"], b["password"]); assert c.post(f"/staff/{seller}", headers=stf).status_code == 403
+    assert "code" in rpc("list_customers", {}, stf) and rpc("list_products", {}, stf)
+    c.post("/cron/audit", headers=h); n = len(sent)
+    rpc("save_product", {"p": {"code": "x1", "name": "Sinov olma", "cost": 1, "price": 2000, "stock": 5, "unit": "dona", "warning": 0}}, stf)
+    assert c.post("/cron/audit", headers=h).json() == {"sent": 1, "total": 1} and name in sent[-1][1] and "Sinov olma, narxi 2 000" in sent[-1][1] and len(sent) == n + 1; print(sent[-1][1])
+    assert c.post("/cron/audit", headers=h).json()["total"] == 0
+    assert c.delete(f"/staff/{seller}", headers=own).status_code == 200 and not login(b["login"], b["password"])
+    t = main.audit_text("D", [{"at": "10:00", "actor": "A", "text": "x" * 590}] * 9); assert len(t) < 4096 and "va yana 4 ta" in t, t[-80:]
+    rpc("save_settings", {"p": {"nasiya": True}})
+    cid = rpc("save_customer", {"p": {"name": "Hasan aka", "phone": ""}})
+    rpc("add_debt", {"p": {"id": str(uuid.uuid4()), "customer_id": cid, "amount": 5000, "due_on": "2026-01-01"}})
+    x = c.post("/cron/debts", headers=h).json(); assert x == {"sent": 1, "total": 1} and "Muddati o'tgan:" in sent[-1][1] and "Hasan aka" in sent[-1][1], (x, sent[-1]); print(sent[-1][1])
     assert c.post("/cron/debts", headers=h).json()["total"] == 0
     assert c.post("/cron/expiry", headers=h).json()["total"] == 0
     rpc("sa_save_store", {"p": {"id": mine, "name": "Baraka market", "phone": "+998901234567", "plan": "oylik", "status": "faol", "ends_on": (date.today() + timedelta(days=3)).isoformat()}}, sup)

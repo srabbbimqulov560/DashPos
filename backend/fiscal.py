@@ -11,7 +11,7 @@ KIRISH, p (private.fiscal_payload dan):
   id            chek raqami (UUID). Operatorga takrorlanmas kalit sifatida bering: javob yo'qolsa ikki marta yozilmaydi
   kind          'savdo' yoki 'qaytarish'; origin: qaytarishda asl chekning natijasi (terminal, number, time, sign)
   time, tin, legal_name, address, cashier
-  cash, card, credit, total      so'mda (ko'p operatorlar tiyinda oladi: 100 ga ko'paytiring). credit: nasiya yoki yetkazganda to'lanadi
+  cash, card, credit, total      so'mda (ko'p operatorlar tiyinda oladi: 100 ga ko'paytiring). credit: hali to'lanmagan qism (qarzga yoki yetkazganda)
   items[]       name, barcode, mxik, pack_code, unit, qty, price, sum, discount, vat_rate, vat. sum - discount = to'langan qism, QQS shuning ichida
 
 CHIQISH: {"terminal", "number", "time", "sign", "url"}. url - soliq saytidagi chek havolasi, chekdagi QR shundan chiziladi.

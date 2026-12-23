@@ -2,6 +2,6 @@
   "name": "dashpos-dev",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test test.mjs logic.test.mjs qarz.test.mjs", "start": "node server.mjs" },
+  "scripts": { "test": "node --test test.mjs logic.test.mjs qarz.test.mjs xodim.test.mjs excel.test.mjs", "start": "node server.mjs" },
   "devDependencies": { "@electric-sql/pglite": "^0.3.0" }
 }

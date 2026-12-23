@@ -105,7 +105,7 @@ def new_password() -> str:
 
 # ── Matnlar (parse_mode yo'q: foydalanuvchi matni buzib kira olmaydi) ──
 def money(n) -> str:
-    return f"{round(float(n)):,}".replace(",", " ")
+    return f"{round(float(n)):,}".replace(",", "\u00a0")  # son Telegramda qator oxirida bo'linib ketmasin
 
 
 def num(n) -> str:
@@ -114,7 +114,7 @@ def num(n) -> str:
 
 def report_text(store: str, r: dict) -> str:
     lines = [f"📊 {store}: bugungi hisobot", "", f"Savdo: {money(r['revenue'])} so'm", f"Foyda: {money(r['profit'])} so'm",
-             f"Cheklar: {r['receipts']} ta", f"Naqd {money(r['cash'])}, karta {money(r['card'])}, visa {money(r['visa'])}, nasiya {money(r['debt'])}"]
+             f"Cheklar: {r['receipts']} ta", f"Naqd {money(r['cash'])}, karta {money(r['card'])}, visa {money(r['visa'])}" + (f", keyin olinadi {money(r['debt'])}" if r["debt"] else "")]
     if r["expenses"]:
         lines.append(f"Xarajat: {money(r['expenses'])} so'm")
     if r["prev_revenue"] > 0:
@@ -138,7 +138,7 @@ def dmy(d: str) -> str:
 def debts_text(store: str, today: str, items: list[dict]) -> str:
     late = [i for i in items if i["due_on"] < today]
     now = [i for i in items if i["due_on"] >= today]
-    row = lambda i: f"• {i['name']} {i['phone']}: {money(i['amount'])} so'm"  # noqa: E731
+    row = lambda i: f"• {i['name']} {i['phone']}".rstrip() + f": {money(i['amount'])} so'm"  # noqa: E731
     out = [f"💰 {store}: qaytarilishi kerak bo'lgan qarzlar"]
     if now:
         out += ["", "Bugun:"] + [row(i) for i in now[:30]]
@@ -148,6 +148,18 @@ def debts_text(store: str, today: str, items: list[dict]) -> str:
     if rest:
         out.append(f"va yana {rest} kishi")
     return "\n".join(out + ["", f"Jami: {money(sum(i['amount'] for i in items))} so'm"])
+
+
+def audit_text(store: str, items: list[dict]) -> str:
+    out, size, n = [f"👤 {store}: xodimlar nima qildi"], 0, 0
+    for i in items:
+        row = f"\n{i['at']} {i['actor']}\n{i['text']}"
+        size += len(row)
+        if size > 3500:  # Telegram bitta xabarga 4096 belgi sig'diradi
+            break
+        out.append(row)
+        n += 1
+    return "\n".join(out + ([f"\nva yana {len(items) - n} ta. Hammasi boshqaruvda, Kim nima qildi bo'limida."] if n < len(items) else []))
 
 
 async def send(chat, text: str) -> bool:
@@ -337,6 +349,31 @@ async def reset_password(store_id: str, body: Role, authorization: str = Header(
     return {"login": user["email"], "password": pw}
 
 
+# Xodimning boshqaruvga kirish logini. Egasi ekanini staff_user tekshiradi.
+@app.post("/staff/{seller_id}")
+async def staff_login(seller_id: str, authorization: str = Header(""), x_store: str = Header("")):
+    who = await call("staff_user", {"p_seller": check_id(seller_id)}, bearer(authorization), x_store)
+    pw = new_password()
+    if who["user_id"]:
+        user = await auth_admin("PUT", f"/{who['user_id']}", {"password": pw})
+        return {"login": user["email"], "password": pw}
+    user = await auth_admin("POST", "", {"email": f"x{secrets.randbelow(900000) + 100000}@{KASSA_DOMAIN}", "password": pw, "email_confirm": True})
+    try:
+        await call("bot_staff_add", {"p_user": user["id"], "p_seller": seller_id})
+    except Exception:
+        await auth_admin("DELETE", f"/{user['id']}")
+        raise
+    return {"login": user["email"], "password": pw}
+
+
+@app.delete("/staff/{seller_id}")
+async def staff_logout(seller_id: str, authorization: str = Header(""), x_store: str = Header("")):
+    who = await call("staff_user", {"p_seller": check_id(seller_id)}, bearer(authorization), x_store)
+    if who["user_id"]:
+        await auth_admin("DELETE", f"/{who['user_id']}")
+    return {"ok": True}
+
+
 @app.delete("/stores/{store_id}")
 async def delete_store(store_id: str, authorization: str = Header("")):
     users = await call("sa_delete_store", {"p_id": check_id(store_id)}, bearer(authorization))
@@ -414,18 +451,20 @@ async def client_error(e: ClientError, authorization: str = Header(""), x_store:
 
 # ── Rejali vazifalar ──
 @app.post("/cron/{job}")
-async def cron(job: Literal["daily", "low", "debts", "expiry", "fiscal"], x_cron_secret: str = Header("")):
+async def cron(job: Literal["daily", "low", "debts", "expiry", "fiscal", "audit"], x_cron_secret: str = Header("")):
     if not hmac.compare_digest(x_cron_secret.encode(), CRON_SECRET.encode()):
         raise HTTPException(403)
     if job == "fiscal":
         return {"sent": await run_fiscal()}
-    rows = await call({"daily": "bot_daily", "low": "bot_low_alerts", "debts": "bot_debts", "expiry": "bot_expiring"}[job])
+    rows = await call({"daily": "bot_daily", "low": "bot_low_alerts", "debts": "bot_debts", "expiry": "bot_expiring", "audit": "bot_audit"}[job])
     sent = 0
     for x in rows:
         if job == "daily":
             text = report_text(x["store"], x["report"])
         elif job == "low":
             text = low_text(x["store"], x["items"])
+        elif job == "audit":
+            text = audit_text(x["store"], x["items"])
         elif job == "debts":
             text = debts_text(x["store"], x["today"], x["items"])
         else:

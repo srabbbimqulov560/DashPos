@@ -16,3 +16,5 @@ select cron.schedule('dashpos-debts', '10 4 * * *', $$ select private.tick('debt
 select cron.schedule('dashpos-expiry', '5 5 * * *', $$ select private.tick('expiry') $$);
 -- Kassa yubora olmagan fiskal cheklar. Navbat bo'sh bo'lsa server bezovta qilinmaydi.
 select cron.schedule('dashpos-fiscal', '*/10 * * * *', $$ select private.tick('fiscal') where exists (select 1 from public.fiscal_receipts where status in ('kutmoqda','xato') and attempts < 8) $$);
+-- Xodimlar qilgan o'zgarishlar egasining Telegramiga: ko'pi bilan bir daqiqada boradi, yangilik bo'lmasa so'rov ketmaydi
+select cron.schedule('dashpos-audit', '* * * * *', $$ select private.tick('audit') where exists (select 1 from public.audit a join public.stores s on s.id = a.store_id where a.notify and s.tg_chat_id is not null and a.created_at > now() - interval '1 day') $$);

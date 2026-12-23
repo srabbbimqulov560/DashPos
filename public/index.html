@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>DashPos: do'kon uchun kassa va ombor dasturi</title>
-  <meta name="description" content="DashPos savdo, ombor, nasiya va xarajatni bitta joyda yuritadi. Telefon, planshet va kompyuterda ishlaydi. 7 kun bepul sinab ko'ring.">
+  <meta name="description" content="DashPos savdo, ombor, xodimlar va xarajatni bitta joyda yuritadi. Telefon, planshet va kompyuterda ishlaydi. 7 kun bepul sinab ko'ring.">
   <meta property="og:title" content="DashPos: do'kon uchun kassa va ombor dasturi">
-  <meta property="og:description" content="Savdo, ombor, nasiya va xarajat bitta joyda. 7 kun bepul sinab ko'ring.">
+  <meta property="og:description" content="Savdo, ombor, xodimlar va xarajat bitta joyda. 7 kun bepul sinab ko'ring.">
   <meta property="og:type" content="website">
-  <meta name="theme-color" content="#f1f4fb">
+  <meta name="theme-color" content="#faf8f5">
   <link rel="icon" href="/img/favicon.png"><link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
   <link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/landing.css">
   <script type="module" src="/js/landing.js"></script>
@@ -16,7 +16,7 @@
 <body>
 <header class="nav wrap">
   <a class="logo" href="/"><i></i><b>Dash <em>POS</em></b></a>
-  <nav aria-label="Sahifa bo'limlari"><a href="#kun">Imkoniyatlar</a><a href="#narx">Narxlar</a><a href="#savol">Savollar</a></nav>
+  <nav aria-label="Sahifa bo'limlari"><a href="#imkon">Imkoniyatlar</a><a href="#uskuna">Uskunalar</a><a href="#narx">Narxlar</a><a href="#savol">Savollar</a></nav>
   <button class="icon-btn" id="theme" aria-label="Kun / tun rejimi"></button>
   <a class="btn" href="/admin">Kirish</a>
 </header>
@@ -25,52 +25,88 @@
   <section class="intro wrap">
     <div class="say">
       <h1>Kun oxirida hisob to'g'ri chiqadi</h1>
-      <p>DashPos savdo, ombor, nasiya va xarajatni bitta joyda yuritadi. Telefon, planshet yoki kompyuterda ishlaydi. Internet uzilsa ham savdo to'xtamaydi.</p>
+      <p>DashPos savdo, ombor, xodimlar va xarajatni bitta joyda yuritadi. Telefon, planshet yoki kompyuterda ishlaydi. Internet uzilsa ham savdo to'xtamaydi.</p>
       <div class="acts"><a class="btn primary" href="#ariza">7 kun bepul sinash</a><a class="btn" href="/kassa">Kassani ochish</a></div>
+      <ul class="ticks"><li>Karta ma'lumoti so'ralmaydi</li><li>Tovarlarni kiritishga yordam beramiz</li></ul>
     </div>
-    <div class="demo" aria-label="Kassa namunasi">
-      <div class="shelf" id="shelf"></div>
-      <div class="bill"><h2>Chek</h2><div class="kv" id="bill"></div><button class="btn sell" id="demo-pay">To'lov</button><p id="demo-msg" role="status">Bu namuna. Mahsulotni bosib ko'ring.</p></div>
+    <div class="devices">
+      <div class="tablet"><img src="/img/s-kassa.webp" width="1180" height="760" alt="DashPos kassasi: olma so'zi bo'yicha topilgan mahsulotlar va savat"></div>
+      <div class="phone"><div class="screen"><div class="bar" aria-hidden="true"><span>9:41</span><i></i></div><img src="/img/s-hisobot-tel.webp" width="390" height="844" alt="Telefondagi boshqaruv: oy bo'yicha savdo, sof foyda va cheklar soni"></div></div>
     </div>
   </section>
 
-  <section class="sheet" id="kun"><div class="wrap">
-    <h2>Do'konda bir kun</h2>
-    <ol class="day">
-      <li><time>08:00</time><div><h3>Kassir smena ochadi</h3><p>PIN-kodini teradi va kassadagi naqd pulni yozadi. Har bir sotuvchining savdosi va ulushi alohida hisoblanadi.</p></div><p class="ex">Kassada <b>200 000</b></p></li>
-      <li><time>10:40</time><div><h3>Savdo boshlanadi</h3><p>Shtrix-kod skaner yoki telefon kamerasi bilan o'qiladi. Naqd, karta va nasiyani bitta chekda aralashtirsa bo'ladi. Bir vaqtda to'rttagacha savat ochiladi.</p></div><p class="ex">Naqd <b>50 000</b><br>Karta <b>34 000</b></p></li>
-      <li><time>13:15</time><div><h3>Doimiy mijoz nasiyaga oladi</h3><p>Ismi yoki telefoni bilan topiladi va eski qarzi ko'rinadi. Necha kunga yoki qaysi sanagacha berilgani yoziladi, muddati kelganda Telegramga eslatma boradi.</p></div><p class="ex">Hasan aka <b class="bad-t">120 000</b><br>15 kunga</p></li>
-      <li><time>15:30</time><div><h3>Tovar keladi</h3><p>Kirimni yozasiz, tan narx o'zi qayta hisoblanadi. Mahsulotlarni Exceldan yuklasa ham bo'ladi. Kim nimani o'zgartirgani ombor tarixida qoladi.</p></div><p class="ex">Shakar <b class="good">+50 kilo</b></p></li>
-      <li><time>16:40</time><div><h3>Buyurtma uyga yetkaziladi</h3><p>Manzil va vaqt shu chekning o'zida yoziladi, kuryer biriktiriladi. Pul hozir yoki yetkazganda olinadi.</p></div><p class="ex">Yetkazganda <b>119 000</b></p></li>
-      <li><time>18:00</time><div><h3>Tugayotgan tovar haqida xabar keladi</h3><p>Qoldiq siz belgilagan chegaraga tushsa, Telegram bot yozadi. Buyurtma ro'yxatini bir bosishda chiqarasiz.</p></div><p class="ex">Choy 100 g <b class="bad-t">4 dona</b></p></li>
-      <li><time>21:00</time><div><h3>Kassa yopiladi, hisobot Telegramga keladi</h3><p>Kassada qancha pul bo'lishi kerakligi va farqi ko'rinadi. Siz esa savdo, foyda va xarajatni uydan turib bilasiz.</p></div><p class="ex">Farq <b class="good">0</b></p></li>
-    </ol>
+  <section class="wrap who" aria-label="Kimlar uchun">
+    <article><i class="ic mint" data-ic="apple"></i><h3>Oziq-ovqat do'konlari</h3><p>Shtrix-kodni o'qiting, kilolab yoki donalab soting.</p></article>
+    <article><i class="ic violet" data-ic="shirt"></i><h3>Kiyim-kechak do'konlari</h3><p>30 kundan beri sotilmagan mollarni toping va omborni bo'shating.</p></article>
+    <article><i class="ic" data-ic="devices"></i><h3>Elektronika do'konlari</h3><p>Mijozning eski xaridini toping va qaytarishni rasmiylashtiring.</p></article>
+    <article><i class="ic amber" data-ic="coffee"></i><h3>Kafe va nonvoyxonalar</h3><p>Ko'p sotiladigan mahsulotlar kassada doim birinchi turadi.</p></article>
+  </section>
+
+  <section class="wrap imkon" id="imkon">
+    <div class="top2"><h2>Ekranlar dasturning o'zidan olingan</h2><p>Quyidagi rasmlar chizilgan emas. Do'koningiz ulangan kuni xuddi shu oynalarda ishlaysiz.</p></div>
+    <div class="bento">
+      <article class="box wide blue"><div><h3>"Olma" deb yozsangiz, hamma olma chiqadi</h3><p>Yozganingizdan keyin qidiruv maydoni o'zi bo'shaydi, topilganlar esa joyida turadi. Kodni skaner yoki telefon kamerasi bilan o'qitsa ham bo'ladi.</p></div><picture><source media="(max-width: 720px)" srcset="/img/s-qidiruv-tel.webp" width="390" height="470"><img class="full" loading="lazy" src="/img/s-qidiruv.webp" width="760" height="372" alt="Kassada olma so'zi bo'yicha topilgan beshta mahsulot"></picture></article>
+      <article class="box mint"><div><h3>Qaytimni dastur hisoblaydi</h3><p>Naqd, karta va Visani bitta chekda aralashtirsa bo'ladi. Eng katta chegirmani siz belgilaysiz.</p></div><img loading="lazy" src="/img/s-tolov.webp" width="480" height="604" alt="To'lov oynasi: mijoz 50 000 so'm berdi, qaytim 500 so'm"></article>
+      <article class="box amber"><div><h3>Internet uzilsa ham sotasiz</h3><p>Cheklar qurilmaning o'zida ikki nusxada saqlanadi. Kompyuter o'chib yonsa ham turadi va internet kelganda bazaga o'zi ketadi.</p></div><img loading="lazy" src="/img/s-oflayn.webp" width="430" height="430" alt="Internetsiz kassa: bitta chek yuborilishini kutmoqda"></article>
+      <article class="box wide violet"><div><h3>Kim nimani o'zgartirganini bilasiz</h3><p>Har bir xodim o'z paroli bilan kiradi va faqat siz ruxsat bergan bo'limni ko'radi. Narx, qoldiq, qaytarish va xarajat tarixga yoziladi, Telegramingizga xabar boradi.</p></div>
+        <picture><source media="(max-width: 720px)" srcset="/img/s-tarix-tel.webp" width="362" height="437"><img class="full" loading="lazy" src="/img/s-tarix.webp" width="612" height="367" alt="Tarix: Dilnoza narxni o'zgartirdi, tovar kirim qildi va mahsulotni qaytarib oldi"></picture></article>
+      <article class="box coral"><div><h3>Qaytarish kassaning o'zida</h3><p>Chekni toping, qaytgan sonini yozing. Ruxsati bor xodim PIN-kodi bilan tasdiqlaydi, tovar omborga qaytadi.</p></div><img loading="lazy" src="/img/s-qaytarish.webp" width="480" height="677" alt="Kassadagi qaytarish oynasi: soni, sababi va xodim PIN-kodi"></article>
+      <article class="box wide side green"><div><h3>Qoldiqni Excelda to'g'rilang</h3><p>Mahsulotlarni narxi va qoldig'i bilan yuklab oling, faylni o'zgartiring va qayta yuklang. Yuklashdan oldin nima o'zgarishi ko'rsatiladi. Endi boshlayotganlar uchun bo'sh shablon tayyor.</p></div><img loading="lazy" src="/img/s-excel.webp" width="480" height="547" alt="Excel oynasi: qoldiqni yuklab olish, bo'sh shablon va faylni yuklash"></article>
+    </div>
+  </section>
+
+  <section class="wrap"><div class="tg">
+    <div class="tg-say"><h2>Do'konda bo'lmasangiz ham xabardorsiz</h2><p>Telegram botni bir marta ulaysiz. Keyin u o'zi yozadi, /hisobot deb yozsangiz shu paytgacha bo'lgan savdoni ham aytadi.</p>
+      <ul class="msgs"><li><i class="ic violet" data-ic="user"></i><div><h3>Xodim biror narsani o'zgartirsa</h3><p>Bir daqiqa ichida: kim, soat nechada va nimani.</p></div></li><li><i class="ic amber" data-ic="triangle-alert"></i><div><h3>Tovar tugayotgan bo'lsa</h3><p>Qoldiq siz belgilagan chegaraga tushganda.</p></div></li><li><i class="ic mint" data-ic="chart-column"></i><div><h3>Har kuni soat 21:00 da</h3><p>Savdo, foyda, xarajat va eng ko'p sotilganlar.</p></div></li></ul></div>
+    <div class="phone chat" role="img" aria-label="Telefondagi Telegram: DashPos boti yuborgan uchta xabar"><div class="screen"><div class="bar" aria-hidden="true"><span>21:04</span><i></i></div>
+      <div class="tg-head"><i data-ic="chevron-left"></i><span class="tg-ava"></span><p><b>DashPos</b><small>bot</small></p><i data-ic="ellipsis"></i></div>
+      <div class="tg-body" id="tg"></div>
+      <div class="tg-in"><span>Menu</span><p>Xabar</p><i data-ic="send"></i></div></div></div>
   </div></section>
 
-  <section class="wrap truth">
-    <div><h2>Foyda qayerdan chiqqani ko'rinib turadi</h2><p>Boshqaruv panelida har bir raqam qatorma-qator yoziladi. Tan narx, chegirma, qaytarilgan mahsulot va xarajat ayrilgach, sof foyda qoladi. Eng ko'p sotilgan va 30 kundan beri turib qolgan mahsulotlar ham shu yerda.</p></div>
-    <div class="kv ledger" aria-label="Hisobot namunasi"><div><span>Savdo</span><b>4 280 000 so'm</b></div><div><span>Tan narx</span><b>-3 150 000 so'm</b></div><div><span>Foyda</span><b>1 130 000 so'm</b></div><div><span>Xarajatlar</span><b>-250 000 so'm</b></div><div class="sumline"><span>Sof foyda</span><b>880 000 so'm</b></div></div>
-  </section>
+  <section class="wrap report"><div class="top2"><h2>Foyda qayerdan chiqqani ko'rinib turadi</h2><p>Savdodan tan narx, chegirma, qaytarilgan mahsulot va xarajat ayriladi. Qolgani sof foyda. Qaysi mahsulot yaxshi ketayotgani va qaysi sotuvchi ko'p sotgani ham shu sahifada.</p></div>
+    <div class="window"><img loading="lazy" src="/img/s-hisobot.webp" width="1000" height="720" alt="Boshqaruvdagi oylik hisobot: savdo, sof foyda, cheklar, grafik va foyda hisobi"></div></section>
 
-  <section class="wrap gear"><h2>Yangi uskuna sotib olish shart emas</h2>
-    <dl><div><dt>Qurilma</dt><dd>Brauzeri bor har qanday telefon, planshet yoki kompyuter</dd></div><div><dt>Skaner</dt><dd>USB yoki Bluetooth skaner, bo'lmasa telefon kamerasi</dd></div><div><dt>Chek</dt><dd>Kompyuterga ulangan oddiy chek printeri</dd></div><div><dt>To'lov</dt><dd>Naqd, karta, Visa, nasiya yoki aralash</dd></div></dl></section>
+  <section class="wrap more"><h2>Do'konga kerakli qolgan ishlar</h2><div class="cards">
+    <article><i class="ic coral" data-ic="truck"></i><h3>Yetkazib berish</h3><p>Manzil va vaqt chekning o'zida yoziladi, kuryer biriktiriladi.</p></article>
+    <article><i class="ic violet" data-ic="layers"></i><h3>Ta'minotchilar</h3><p>Kirim yoziladi, tan narx o'zi qayta hisoblanadi.</p></article>
+    <article><i class="ic amber" data-ic="wallet"></i><h3>Xarajatlar</h3><p>Ijara, oylik va boshqa chiqimlar foydadan ayriladi.</p></article>
+    <article><i class="ic mint" data-ic="check"></i><h3>Sanoq</h3><p>Tokchadagi sonini yozasiz, kamomad pulda ko'rinadi.</p></article>
+    <article><i class="ic" data-ic="printer"></i><h3>Narx yorlig'i</h3><p>Kodi yo'q mahsulotga shtrix-kod yaratib, chop etasiz.</p></article>
+    <article><i class="ic mint" data-ic="users"></i><h3>Sotuvchi ulushi</h3><p>Har kim qancha sotgani va foizi alohida hisoblanadi.</p></article>
+    <article><i class="ic coral" data-ic="clock"></i><h3>Smena</h3><p>Kassada bo'lishi kerak bo'lgan pul va farqi chiqadi.</p></article>
+    <article><i class="ic violet" data-ic="store"></i><h3>Bir nechta do'kon</h3><p>Hammasi bitta login ostida, tovar ko'chirsa ham bo'ladi.</p></article>
+  </div></section>
 
-  <section class="sheet" id="narx"><div class="wrap">
-    <div class="price-head"><h2>Narxlar</h2><div class="seg" role="group" aria-label="To'lov davri"><button data-y="" aria-pressed="true">Oylik</button><button data-y="1" aria-pressed="false">Yillik, 20% arzon</button></div></div>
+  <section class="wrap" id="uskuna"><div class="desk">
+    <div><h2>Ish stolida ikkita yorliq</h2><p>Saytga kirib yurish shart emas. Kassa va Boshqaruv kompyuterga alohida ilova bo'lib o'rnatiladi, yorlig'ini bossangiz darrov ochiladi. Yangilanishlar o'zi keladi.</p>
+      <dl><div><dt>Qurilma</dt><dd>Kompyuter, planshet yoki telefon</dd></div><div><dt>Skaner</dt><dd>USB, Bluetooth yoki telefon kamerasi</dd></div><div><dt>Chek</dt><dd>Kompyuterga ulangan oddiy chek printeri</dd></div><div><dt>To'lov</dt><dd>Naqd, karta, Visa yoki aralash</dd></div></dl></div>
+    <div class="monitor" aria-hidden="true"><div class="wall"><figure><img src="/img/icon-192.png" width="64" height="64" alt=""><figcaption>DashPos Kassa</figcaption></figure><figure><img src="/img/icon-admin-192.png" width="64" height="64" alt=""><figcaption>DashPos Boshqaruv</figcaption></figure></div><div class="task"><i></i><i></i><i></i><i></i></div></div>
+  </div></section>
+
+  <section class="wrap try"><div class="top2"><h2>Kassani shu yerda bosib ko'ring</h2><p>Mahsulotni bosing, chek o'zi yig'iladi. Haqiqiy kassada qoldiq ham shu zahoti kamayadi.</p></div>
+    <div class="demo" aria-label="Kassa namunasi">
+      <div class="shelf" id="shelf"></div>
+      <div class="bill"><h3>Chek</h3><div class="kv" id="bill"></div><button class="btn sell" id="demo-pay">To'lov</button><p id="demo-msg" role="status">Bu namuna, hech narsa yozilmaydi.</p></div>
+    </div></section>
+
+  <section class="price" id="narx"><div class="wrap">
+    <div class="price-head"><h2>Biznesingizga mos tarifni tanlang</h2><div class="seg" role="group" aria-label="To'lov davri"><button data-y="" aria-pressed="true">Oylik</button><button data-y="1" aria-pressed="false">Yillik, 20% arzon</button></div></div>
     <div class="plans" id="plans"></div>
-    <p class="muted">Qo'shimcha do'kon: oyiga 179 000 so'm. 10 tadan ortiq do'kon uchun alohida narx kelishiladi.</p>
+    <p class="extra"><i class="ic mint" data-ic="store"></i><span><b>Yana bir do'kon ochsangiz, oyiga 179 000 so'm.</b> 10 tadan ortiq do'kon uchun alohida narx kelishiladi.</span></p>
   </div></section>
 
   <section class="wrap faq" id="savol"><h2>Savollar</h2><div>
     <details><summary>Menga qaysi tarif mos keladi?</summary><p>Yangi boshlagan yoki kichik do'konga Start yetadi. O'rta biznesga Advanced, katta tarmoq yoki ko'p filialga Pro mos keladi.</p></details>
     <details><summary>Avval sinab ko'rsam bo'ladimi?</summary><p>Ha, har qanday tarifni 7 kun bepul ishlatib ko'rasiz. Karta ma'lumoti so'ralmaydi.</p></details>
     <details><summary>Internet uzilib qolsa-chi?</summary><p>Kassa ishlayveradi. Cheklar qurilmada saqlanadi va internet kelganda o'zi yuboriladi. Buning uchun kassir shu qurilmada avval kamida bir marta internet bilan kirgan bo'lishi kerak.</p></details>
+    <details><summary>Xodimga nimalarni ochib bersam bo'ladi?</summary><p>Mahsulot va ombor, savdolar, qaytarish, mijozlar, xarajatlar va hisobotni alohida belgilaysiz. Ruxsat bermagan bo'limingiz unga ko'rinmaydi. Soliq, sozlamalar va xodimlar faqat egasida qoladi.</p></details>
     <details><summary>DashPos cheki soliq chekining o'rnini bosadimi?</summary><p>Hozircha yo'q. Soliq uchun onlayn-kassangizdan foydalanishda davom etasiz. Virtual kassa operatoriga ulanish tayyorlanmoqda.</p></details>
     <details><summary>Nega har oy to'lanadi?</summary><p>Ma'lumotlaringiz serverda turadi. Oylik to'lov server, yangilanish va texnik yordamni qoplaydi.</p></details>
     <details><summary>Qanday ulanaman?</summary><p>Pastdagi arizani to'ldiring. Menejer 24 soat ichida bog'lanib, tovarlarni kiritish, uskunani ulash va xodimlarni o'rgatishda yordam beradi.</p></details>
   </div></section>
 
-  <section class="sheet" id="ariza"><div class="wrap apply">
+  <section class="wrap" id="ariza"><div class="apply">
     <div><h2>7 kun bepul sinab ko'ring</h2><p>Ariza qoldiring, 24 soat ichida qo'ng'iroq qilamiz va do'koningizni birga sozlaymiz.</p><p class="contacts" id="contacts"></p></div>
     <form id="lead" class="stack" novalidate>
       <label class="field">Ismingiz<input name="name" required maxlength="120" autocomplete="name"></label>

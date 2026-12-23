@@ -36,8 +36,8 @@ export const daysTo = d => Math.round((Date.parse(d) - Date.parse(day())) / 864e
 export const dueText = d => { const n = daysTo(d); return n < 0 ? `${-n} kun o'tdi` : n === 0 ? 'Bugun' : n === 1 ? 'Ertaga' : dmy(d); };
 export const DSTATUS = { yangi: 'Yangi', yolda: "Yo'lda", yetkazildi: 'Yetkazildi', bekor: 'Bekor qilindi' };
 export const uid = () => crypto.randomUUID();
-export const METHODS = { cash: 'Naqd', card: 'Karta', visa: 'Visa', debt: 'Nasiya' };
-export const payText = s => Object.keys(METHODS).filter(k => s[k] > 0).map(k => METHODS[k]).join(' + ') || 'Naqd';
+export const METHODS = { cash: 'Naqd', card: 'Karta', visa: 'Visa', debt: 'Qarzga' };
+export const payText = s => Object.keys(METHODS).filter(k => s[k] > 0).map(k => k === 'debt' && s.cod ? 'Yetkazganda' : METHODS[k]).join(' + ') || 'Naqd';
 
 // ── Supabase ──
 export let sb;
@@ -148,6 +148,10 @@ document.addEventListener('input', e => {
 /** Ustunlar: {t: sarlavha, f: r=>html, c: 'main' | 'num' | 'act'}. Telefonda har qator kartochkaga aylanadi. */
 export const table = (cols, rows, empty = "Ma'lumot yo'q") => !rows.length ? html`<p class="empty">${empty}</p>` :
   html`<table><thead><tr>${cols.map(c => html`<th class="${c.c}">${c.t}</th>`)}</tr></thead><tbody>${rows.map(r => html`<tr>${cols.map(c => html`<td class="${c.c}" data-t="${c.t}">${c.f(r)}</td>`)}</tr>`)}</tbody></table>`;
+/** Rangli belgi, ko'rsatkich qutilari va quti sarlavhasi. tone: blue, mint, amber, coral, violet */
+export const badge = (i, tone) => html`<i class="ic ${tone}">${icon(i)}</i>`;
+export const facts = list => { const l = list.filter(Boolean); return html`<section class="facts n${l.length}">${l.map(([i, tone, label, value, extra, cls]) => html`<div>${badge(i, tone)}<p><span>${label}</span><b class="${cls}">${String(value).replace(/\s(?=so'm$)/, ' ')}</b>${extra && html`<small>${extra}</small>`}</p></div>`)}</section>`; };
+export const hd = (i, tone, text) => html`<h2 class="hd">${badge(i, tone)}${text}</h2>`;
 export const pager = (page, count, size) => count <= size ? '' : html`<nav class="pager" aria-label="Sahifalar"><button class="icon-btn" data-act="page" data-p="${page - 1}" ${page <= 1 && 'disabled'} aria-label="Oldingi">${icon('chevron-left')}</button><span>${page} / ${Math.ceil(count / size)}</span><button class="icon-btn" data-act="page" data-p="${page + 1}" ${page * size >= count && 'disabled'} aria-label="Keyingi">${icon('chevron-right')}</button></nav>`;
 export function actions(map) {
   document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled && map[b.dataset.act]) map[b.dataset.act](b.dataset, b, e); });
@@ -221,6 +225,15 @@ export function scan(onCode) {
   }).then(() => { closed = true; stop(); });
 }
 export const loadScript = script;
+// Ilova qilib o'rnatish: Kassa va Boshqaruv alohida yorliq bo'ladi. Brauzer ruxsat bergandagina tugma darhol ishlaydi.
+let installer = null; const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; });
+export const installButton = () => installed ? '' : html`<button class="btn" data-act="install">${icon('download')} Ilova qilib o'rnatish</button>`;
+document.addEventListener('click', async e => {
+  if (!e.target.closest('[data-act=install]')) return;
+  if (installer) { const x = installer; installer = null; x.prompt(); return; }
+  modal("Ilova qilib o'rnatish", html`<div class="stack"><p><b>Kompyuterda</b> (Chrome yoki Edge): manzil satrining o'ng chetidagi o'rnatish belgisini bosing. Ko'rinmasa: menyu, "Ilovalar", "Bu sahifani o'rnatish".</p><p><b>Android</b>: brauzer menyusi, "Bosh ekranga qo'shish".</p><p><b>iPhone</b>: Safari, ulashish tugmasi, "Bosh ekranga".</p><p class="muted">Kassa va Boshqaruv alohida o'rnatiladi, ish stolida ikkita yorliq bo'ladi.</p></div>`, { ok: 'Tushunarli', cancel: '' });
+});
 export function installApp() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(e => console.error('SW', e));
 }

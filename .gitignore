@@ -72,5 +72,5 @@ node_modules/
 .venv/
 __pycache__/
 
-# Eski bosh sahifa: ichida bekor qilinishi kerak bo'lgan bot tokeni bor
+# Eski bosh sahifa: ichida eski (bekor qilingan) bot tokeni bor
 /bosh sahifa dashpos/
