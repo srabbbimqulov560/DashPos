@@ -3,7 +3,7 @@
 A comprehensive B2B Point of Sale (POS) system for retail stores, featuring a robust cash management dashboard and a centralized super admin panel.
 
 ## 🚀 Live Demo
-Check out the live working project here: **[DashPos on Firebase](https://dashpos-uz.web.app/)**
+Check out the live working project here: **[DashPos on Firebase](https://dashposuz.web.app/)**
 
 ## ✨ Key Features
 * **B2B POS System:** Tailored specifically for retail store daily operations and seamless management.
@@ -71,7 +71,7 @@ Sinovlar: `npm test --prefix dev` (baza), lokal server yoqilgan holda `backend/.
 | `ADMIN_CHAT_ID` | Arizalar boradigan Telegram ID |
 | `ALLOWED_ORIGINS` | Sayt manzili, bir nechta bo'lsa vergul bilan |
 
-**4. Rejali xabarlar.** `supabase/cron.sql` dagi `SERVICE` va `CRON_SECRET` ni almashtirib, SQL Editor'da bir marta ishga tushiring. `CRON_SECRET` ni Render o'zi yaratadi, uni Environment bo'limidan oling. Almashtirilgan faylni gitga qo'shmang.
+**4. Rejali xabarlar.** Render'dagi `CRON_SECRET` qiymatini (Environment bo'limi, uni Render o'zi yaratgan) Supabase'da Integrations, Vault bo'limiga `cron_secret` nomi bilan qo'shing. Keyin `supabase/cron.sql` ni SQL Editor'da bir marta ishga tushiring (`dashpos` loyihasida bajarilgan).
 
 **5. Sayt.** `public/js/config.js` ni to'ldiring (faqat publishable yoki anon kalit), keyin:
 
