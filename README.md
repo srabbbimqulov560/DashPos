@@ -56,7 +56,7 @@ Sinovlar: `npm test --prefix dev` (baza), lokal server yoqilgan holda `backend/.
 **1. Telegram.** @BotFather da eski bot tokenini bekor qiling (`/revoke`): u eski sayt kodida ochiq turgan. Yangi token faqat Render sozlamasiga yoziladi.
 
 **2. Supabase.**
-1. (`dashpos` loyihasida bajarilgan) SQL Editor'da `supabase/migrations/0001_init.sql` ni ishga tushiring.
+1. (`dashpos` loyihasida bajarilgan) SQL Editor'da `supabase/migrations` dagi fayllarni raqami bo'yicha ketma-ket ishga tushiring.
 2. Authentication sozlamalarida yangi foydalanuvchilarning o'zi ro'yxatdan o'tishini (sign up) o'chiring.
 3. Authentication, Users bo'limida o'zingizga email va parol bilan foydalanuvchi oching, keyin SQL Editor'da:
    `insert into super_admins select id from auth.users where email = 'SIZNING-EMAIL';`
@@ -78,6 +78,8 @@ Sinovlar: `npm test --prefix dev` (baza), lokal server yoqilgan holda `backend/.
 ```powershell
 npx firebase-tools deploy --only hosting:dashpos
 ```
+
+Eski manzil (shohjaxonr.web.app) yangi saytga `firebase.redirect.json` orqali yo'naltirilgan: `npx firebase-tools deploy --only hosting --config firebase.redirect.json`.
 
 **6. Birinchi do'kon.** `/super-admin` ga kiring, Do'kon tugmasini bosing. Chiqqan loginlarni egasiga bering: egasi `/admin` da sotuvchi va mahsulot qo'shadi, kassa qurilmasi `/kassa` da kassa logini bilan ulanadi.
 

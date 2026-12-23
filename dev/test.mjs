@@ -90,7 +90,7 @@ await t('tahrir parallel savdoni yo`qotmaydi, kirim, import, nollash', async () 
   await own('save_product', { p: { id: p, code: '111', name: 'Non', cost: 600, price: 1000, stock: 13, old_stock: 3, unit: 'dona', warning: 5 } });
   assert.equal((await prod(p)).stock, 11);
   await own('receive_stock', { p_items: [{ product_id: p, qty: 9, cost: 650 }], p_note: 'Zavod' });
-  assert.equal((await prod(p)).stock, 20); assert.equal((await prod(p)).cost, 650);
+  assert.equal((await prod(p)).stock, 20); assert.equal((await prod(p)).cost, 623);
   const row = (code, stock) => ({ code, name: 'N' + code, cost: 1, price: 2, stock, unit: 'dona', warning: 1 });
   assert.deepEqual(await own('import_products', { p: [row('111', 7), row('333', 4)] }), { added: 1, updated: 1 });
   await fails(own('import_products', { p: [row('5', 7), row('5', 4)] }), /takror/);

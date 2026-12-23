@@ -1,0 +1,11 @@
+{
+  "hosting": {
+    "site": "shohjaxonr",
+    "public": "redirect",
+    "redirects": [
+      { "source": "/kassa{,.html}", "destination": "https://dashposuz.web.app/kassa", "type": 302 },
+      { "source": "/super-admin{,.html}", "destination": "https://dashposuz.web.app/super-admin", "type": 302 },
+      { "source": "**", "destination": "https://dashposuz.web.app/", "type": 302 }
+    ]
+  }
+}
