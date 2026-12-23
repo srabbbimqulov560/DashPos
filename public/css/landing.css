@@ -1,10 +1,14 @@
 /* Bosh sahifa. Asos: app.css. Har bir imkoniyat o'z rangidagi sahnada, ustida dasturning haqiqiy ekrani turadi. */
-:root { --s-blue: #dbe5ff; --s-mint: #cdf2e4; --s-amber: #ffe5b3; --s-violet: #e6dcff; --s-coral: #ffdad2; --s-green: #dff0d2; --s-tg: #cfe8fb; }
-[data-theme=dark] { --s-blue: #1c2b66; --s-mint: #11453c; --s-amber: #4a3812; --s-violet: #35295f; --s-coral: #552c2c; --s-green: #24421f; --s-tg: #163a58; }
-html { scroll-behavior: smooth; scroll-padding-top: 20px; } body { font-size: 17px; line-height: 1.6; overflow-x: hidden; }
+:root { --s-blue: #dbe5ff; --s-mint: #cdf2e4; --s-amber: #ffe5b3; --s-violet: #e6dcff; --s-coral: #ffdad2; --s-green: #dff0d2; --s-tg: #cfe8fb; --glass: 62%; --glass-edge: #1a214214; --glass-top: #ffffffb3; --glass-light: 1; }
+[data-theme=dark] { --s-blue: #1c2b66; --s-mint: #11453c; --s-amber: #4a3812; --s-violet: #35295f; --s-coral: #552c2c; --s-green: #24421f; --s-tg: #163a58; --glass: 58%; --glass-edge: #ffffff1c; --glass-top: #ffffff24; --glass-light: .45; }
+html { scroll-behavior: smooth; scroll-padding-top: 88px; } body { font-size: 17px; line-height: 1.6; overflow-x: hidden; }
 .wrap { width: min(1160px, 100% - 48px); margin-inline: auto; }
-.nav { display: flex; align-items: center; gap: 10px; padding: 20px 0; } .nav .logo { margin-right: auto; text-decoration: none; } .nav nav a { padding: 10px 14px; color: var(--muted); text-decoration: none; font-size: 16px; } .nav nav a:hover { color: var(--ink); } .nav .btn { background: var(--card); box-shadow: inset 0 0 0 1px var(--edge); }
-main { overflow-x: clip; } main > section { padding-top: 104px; } main h2 { font-size: clamp(28px, 3.5vw, 40px); line-height: 1.14; letter-spacing: -.025em; text-wrap: balance; } main h3 { font-size: 19px; line-height: 1.32; letter-spacing: -.01em; }
+/* Suzuvchi shisha panel: ichki chekkasi sahifa matni bilan bir chiziqda turadi */
+.nav { position: sticky; top: 12px; z-index: 20; display: flex; align-items: center; gap: 10px; width: min(1196px, 100% - 24px); margin-top: 12px; padding: 9px 9px 9px 18px; border-radius: 22px; background: var(--card); box-shadow: inset 0 0 0 1px var(--glass-edge), inset 0 1px 0 var(--glass-top), 0 10px 34px #1a21421f; }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, red, blue)) { .nav { background: color-mix(in srgb, var(--card) var(--glass), transparent); -webkit-backdrop-filter: blur(20px) saturate(1.8) brightness(var(--glass-light)); backdrop-filter: blur(20px) saturate(1.8) brightness(var(--glass-light)); } }
+@media (prefers-reduced-transparency: reduce) { .nav { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+ .nav .logo { margin-right: auto; text-decoration: none; } .nav nav a { padding: 10px 14px; border-radius: 12px; color: var(--ink); text-decoration: none; font-size: 16px; } .nav nav a:hover { background: var(--glass-edge); } .nav .icon-btn { color: var(--ink); } .nav .btn { background: var(--card); box-shadow: inset 0 0 0 1px var(--edge); }
+main { overflow-x: clip; } main > section { padding-top: 104px; scroll-margin-top: -68px; } main h2 { font-size: clamp(28px, 3.5vw, 40px); line-height: 1.14; letter-spacing: -.025em; text-wrap: balance; } main h3 { font-size: 19px; line-height: 1.32; letter-spacing: -.01em; }
 .btn { font-size: 16px; min-height: 48px; padding: 10px 20px; } main img { display: block; max-width: 100%; height: auto; }
 .top2 { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px 56px; align-items: end; margin-bottom: 36px; }
 
@@ -64,7 +68,7 @@ main.guide { max-width: 800px; padding: 28px 0 80px; } .guide h1 { font-size: cl
 @media (max-width: 1060px) { .box, .box.wide { grid-column: span 6; height: 520px; } .box.side { flex-direction: column; } .box.side > div { flex: none; } .box.side img { width: 100%; align-self: center; } }
 @media (max-width: 860px) { .box, .box.wide { grid-column: 1 / -1; height: auto; max-height: 620px; } .box img.full { margin-bottom: 30px; } }
 @media (max-width: 720px) {
-  body { font-size: 16.5px; } .wrap { width: calc(100% - 32px); } main > section { padding-top: 72px; } .nav { padding: 14px 0; } .nav nav { display: none; }
+  body { font-size: 16.5px; } .wrap { width: calc(100% - 32px); } main > section { padding-top: 72px; } .nav { top: 8px; width: calc(100% - 16px); margin-top: 8px; padding: 7px 7px 7px 8px; border-radius: 18px; } .nav nav { display: none; }
   main > .intro { padding-top: 22px; } .say p { margin: 16px 0 22px; font-size: 17.5px; } .acts .btn { flex: 1 1 auto; } .devices { margin: 0 0 24px; padding: 26px 0 60px 18px; border-radius: 24px; } .tablet { width: calc(100% + 60px); padding: 8px; border-radius: 18px; } .tablet img { border-radius: 11px; } .devices .phone { left: 14px; bottom: -24px; min-width: 116px; width: 116px; }
   .who article, .cards article { padding: 18px; } .who p, .cards p { font-size: 15px; } .box { padding: 24px 20px 0; border-radius: 24px; } .box h3 { font-size: 21px; } .box img.full { margin-bottom: 24px; }
   .tg { padding: 34px 20px 0; border-radius: 26px; } .chat { width: min(340px, 100%); } .desk, .apply { padding: 32px 22px; border-radius: 26px; } .desk dl { gap: 14px 18px; } .wall { padding: 16px 10px; gap: 10px; } .wall img { width: 44px; } figcaption { font-size: 12px; }
